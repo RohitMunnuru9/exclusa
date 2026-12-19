@@ -108,6 +108,19 @@ def git_ignored(repo: str, paths: list[bytes], ignorecase: bool, timeout: float 
     return {p for p in r.stdout.split(b"\0") if p}
 
 
+def git_ls_kept(repo: str, ignorecase: bool, timeout: float = 30.0) -> set[bytes] | None:
+    """Files `git ls-files --others --exclude-standard` lists: everything untracked and not ignored."""
+    cmd = ["git", "-c", f"core.ignorecase={'true' if ignorecase else 'false'}", "-c", "core.excludesFile=" + os.devnull,
+           "-c", "core.quotepath=off", "ls-files", "--others", "--exclude-standard", "-z"]
+    try:
+        r = subprocess.run(cmd, cwd=repo, capture_output=True, env=_git_env(repo), timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None
+    if r.returncode != 0:
+        return None
+    return {p for p in r.stdout.split(b"\0") if p}
+
+
 def run(cases: int, seed: int, ignorecase: bool, verbose: bool = False) -> int:
     if shutil.which("git") is None:
         print("git is not installed: nothing to prove against.")
@@ -115,6 +128,7 @@ def run(cases: int, seed: int, ignorecase: bool, verbose: bool = False) -> int:
     version = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout.strip()
     rng = random.Random(seed)
     checked = mismatched = gave_up = 0
+    walks = walk_bad = 0
     t0 = time.time()
     for case in range(cases):
         tmp = tempfile.mkdtemp(prefix="exclusa-prove-")
@@ -141,18 +155,34 @@ def run(cases: int, seed: int, ignorecase: bool, verbose: bool = False) -> int:
                         git_word = "ignored" if p in truth else "not ignored"
                         ours_word = "ignored" if ours else "not ignored"
                         print(f"MISMATCH case {case}: path {p!r}: git says {git_word}, exclusa says {ours_word}")
-                        for dirpath, _, files in os.walk(root):
-                            if b".git" in dirpath.split(os.sep.encode()):
-                                continue
-                            if b".gitignore" in files:
-                                with open(os.path.join(dirpath, b".gitignore"), "rb") as f:
-                                    print(f"   {os.path.relpath(dirpath, root)!r}/.gitignore = {f.read()!r}")
+                        _show_ignore_files(root)
+            # The file list (exclusa ls) must equal git's list of untracked, not ignored files.
+            kept = git_ls_kept(tmp, ignorecase)
+            if kept is not None:
+                walks += 1
+                ours_kept = {os.fsencode(p) for p in ex.walk()}
+                if ours_kept != kept:
+                    walk_bad += 1
+                    if walk_bad <= 10:
+                        print(f"WALK MISMATCH case {case}: only git lists {sorted(kept - ours_kept)!r}, "
+                              f"only exclusa lists {sorted(ours_kept - kept)!r}")
+                        _show_ignore_files(root)
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
     secs = time.time() - t0
     print(f"{version}; ignorecase={ignorecase}; seed={seed}")
     print(f"cases: {cases}, paths checked: {checked}, mismatches: {mismatched}, git gave up: {gave_up}, {secs:.1f}s")
-    return 1 if mismatched else 0
+    print(f"file lists (ls) compared with git ls-files: {walks}, different: {walk_bad}")
+    return 1 if mismatched or walk_bad else 0
+
+
+def _show_ignore_files(root: bytes) -> None:
+    for dirpath, _, files in os.walk(root):
+        if b".git" in dirpath.split(os.sep.encode()):
+            continue
+        if b".gitignore" in files:
+            with open(os.path.join(dirpath, b".gitignore"), "rb") as f:
+                print(f"   {os.path.relpath(dirpath, root)!r}/.gitignore = {f.read()!r}")
 
 
 def matrix_tree(root: bytes) -> list[tuple[bytes, bool]]:
