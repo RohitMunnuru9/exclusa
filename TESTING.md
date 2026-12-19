@@ -58,7 +58,22 @@ The `prove` job in `.github/workflows/ci.yml` runs on every push and publishes i
 | macos-latest | 2.56.1 | 2,251,134 | 400, 0 different | 0 |
 | windows-latest | 2.56.1.windows.2 | 1,671,415 | 400, 0 different (the step fails on any difference) | 0 |
 
-**Grand total against git: 23,762,517 decisions on four git builds (2.55 Windows; 2.56.1 Linux, macOS and Windows), plus 8,710 file lists, 0 mismatches, git never gave up.**
+## Real repositories
+
+`python tools/real_repos.py` downloads only the file list and the `.gitignore` files of large open-source projects (blob-less shallow clones), rebuilds each tree with empty files and the real `.gitignore` contents, adds probe files next to every `.gitignore` (derived from its own patterns, so its rules are really exercised), and compares exclusa with `git check-ignore --no-index` on every file and folder. Nothing from those repositories is stored in this project.
+
+| Repository | Commit | .gitignore files | Real files and folders | Plus probes | Ignored by git | Mismatches |
+|---|---|---|---|---|---|---|
+| git/git | 2b8f67cf0262 | 37 | 5,100 | 2,681 | 765 | 0 |
+| python/cpython | d12b43d64556 | 5 | 6,186 | 788 | 312 | 0 |
+| nodejs/node | 75791d9e9d48 | 59 | 63,059 | 4,744 | 1,890 | 0 |
+| kubernetes/kubernetes | 1218fe6f2048 | 76 | 38,302 | 5,658 | 1,979 | 0 |
+| torvalds/linux | 015013480955 | 413 | 103,614 | 24,655 | 7,828 | 0 |
+| **Total** | | **590** | **216,261** | **38,526** | **12,774** | **0** |
+
+Symbolic links, submodules and names that differ only in case (which a Windows file system cannot hold side by side) were left out: 137 entries in all, listed per repository by the script.
+
+**Grand total against git: 24,017,304 decisions on four git builds (2.55 Windows; 2.56.1 Linux, macOS and Windows), plus 8,710 file lists, including the real .gitignore files of git, CPython, Node.js, Kubernetes and Linux: 0 mismatches, git never gave up.**
 
 ## Speed against git on hostile patterns
 
