@@ -278,9 +278,9 @@ def run_matrix(cases: int, seed: int, ignorecase: bool, record: str | None = Non
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m exclusa.prove", description=__doc__.split("\n")[0])
-    ap.add_argument("--cases", type=int, default=300)
-    ap.add_argument("--seed", type=int, default=2026)
-    ap.add_argument("--ignorecase", action="store_true")
+    ap.add_argument("--cases", type=int, default=300, help="random repositories (or .gitignore files with --matrix)")
+    ap.add_argument("--seed", type=int, default=2026, help="random seed, so a run can be repeated exactly")
+    ap.add_argument("--ignorecase", action="store_true", help="compare with core.ignorecase=true")
     ap.add_argument("--matrix", action="store_true", help="one fixed tree, many random .gitignore files (much faster)")
     ap.add_argument("--record", help="with --matrix: save git's answers to this JSON file")
     ap.add_argument("--progress", type=int, default=0, help="with --matrix: print a progress line every N files")

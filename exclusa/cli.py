@@ -84,13 +84,19 @@ def _try(pattern: str, path: str, ignorecase: bool) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m exclusa",
-                                 description="Which files does .gitignore exclude? Exactly what git says.")
+                                 description="Which files does .gitignore exclude? Exactly what git says.",
+                                 epilog="examples:\n"
+                                        "  python -m exclusa explain config/.env.example\n"
+                                        "  python -m exclusa try 'foo**/bar' foobar\n"
+                                        "  python -m exclusa lint .gitignore\n"
+                                        "  git ls-files | python -m exclusa check --stdin",
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--root", default=".", help="top of the working tree (default: current folder)")
     ap.add_argument("--ignorecase", choices=["true", "false"], help="core.ignorecase (default: true on Windows/macOS)")
     ap.add_argument("--excludes-file", help="core.excludesFile to read as well")
     sub = ap.add_subparsers(dest="cmd", required=True)
     c = sub.add_parser("check", help="print the rule that ignores each path")
-    c.add_argument("paths", nargs="*")
+    c.add_argument("paths", nargs="*", help="paths relative to the root (a trailing / means a folder)")
     c.add_argument("--stdin", action="store_true", help="read paths from standard input, one per line")
     c.add_argument("-n", "--non-matching", action="store_true", help="also show paths that are not ignored")
     ls = sub.add_parser("ls", help="list files git would not ignore")
@@ -104,10 +110,11 @@ def main(argv=None) -> int:
     t.add_argument("path")
     a = ap.parse_args(argv)
     ic = None if a.ignorecase is None else a.ignorecase == "true"
+    ic_effective = (sys.platform in ("win32", "darwin")) if ic is None else ic  # the same default as Exclusa
 
     try:
         if a.cmd == "try":
-            return _try(a.pattern, a.path, bool(ic))
+            return _try(a.pattern, a.path, ic_effective)
         if a.cmd == "lint":
             found = 0
             for name in a.files:
@@ -116,7 +123,7 @@ def main(argv=None) -> int:
                         data = f.read()
                 except OSError as exc:
                     raise Error(f"cannot read {name}: {exc.strerror}") from None
-                for lineno, code, msg in lint_bytes(data, ignorecase=bool(ic)):
+                for lineno, code, msg in lint_bytes(data, ignorecase=ic_effective):
                     found += 1
                     _out(f"{name}:{lineno}: [{code}] {msg}" if lineno else f"{name}: [{code}] {msg}")
             if not found:
