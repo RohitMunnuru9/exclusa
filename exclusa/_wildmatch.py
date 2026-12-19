@@ -86,9 +86,10 @@ def _class_matches(name: bytes, c: int, casefold: bool) -> bool | None:
 
 
 class _Wild:
-    __slots__ = ("p", "t", "pathname", "fold", "memo", "star_memo")
+    __slots__ = ("p", "t", "pathname", "fold", "memo", "star_memo", "boundary")
 
-    def __init__(self, pattern: bytes, text: bytes, pathname: bool, casefold: bool) -> None:
+    def __init__(self, pattern: bytes, text: bytes, pathname: bool, casefold: bool, boundary: bool = True) -> None:
+        self.boundary = boundary
         self.p = pattern
         self.t = text
         self.pathname = pathname
@@ -169,7 +170,6 @@ class _Wild:
         P, T = self.p, self.t
         plen, tlen = len(P), len(T)
         pathname, fold = self.pathname, self.fold
-        pstart = p  # git's local "pattern": where this call started
 
         while p < plen:
             p_ch = P[p]
@@ -204,7 +204,11 @@ class _Wild:
                     while p < plen and P[p] == _STAR:
                         p += 1
                     nxt = P[p] if p < plen else 0
-                    if (prev_p < pstart or P[prev_p] == _SLASH) and (
+                    # "**" is special only right after a "/" or at the very start of the pattern.
+                    # "Start" means the start of the whole pattern: when match_pathname() has cut off
+                    # a literal prefix such as "foo" in "foo**/bar", the "**" follows "o" and is an
+                    # ordinary star (git 2.52 and later). Any recursive call starts after a "/".
+                    if ((prev_p < 0 and self.boundary) or (prev_p >= 0 and P[prev_p] == _SLASH)) and (
                         nxt == 0 or nxt == _SLASH or (nxt == _BACKSLASH and p + 1 < plen and P[p + 1] == _SLASH)
                     ):
                         # "**/" may match zero directories: try the rest right here first.
@@ -310,29 +314,76 @@ class _Wild:
         return NOMATCH if t < tlen else MATCH
 
 
-def _collapse_doublestar_runs(pattern: bytes) -> bytes:
+def _collapse_doublestar_runs(pattern: bytes, boundary: bool = True) -> bytes:
     """"**/**/" matches exactly what "**/" matches (zero or more folders, twice, is still zero or
     more folders), so long runs of it are shortened before matching. Only whole "**/" segments are
     touched: at the start of the pattern or right after a "/", where git gives "**" its special
     meaning. The differential prover checks this against git with such runs in the input."""
-    while pattern.startswith(b"**/**/"):
+    while boundary and pattern.startswith(b"**/**/"):
         pattern = pattern[3:]
     while b"/**/**/" in pattern:
         pattern = pattern.replace(b"/**/**/", b"/**/")
     return pattern
 
 
-def wildmatch(pattern: bytes, text: bytes, *, pathname: bool, casefold: bool = False) -> bool:
-    """True when ``text`` matches ``pattern`` the way git's wildmatch() decides it."""
+def _minimum_needs(pattern: bytes, pathname: bool, boundary: bool = True) -> tuple[int, int]:
+    """(bytes, slashes) any matching text must contain at least.
+
+    Every literal byte, "?", escaped byte and [...] consumes exactly one byte of text; stars may
+    consume nothing. A "/" right after a special "**" may be skipped (zero folders), so it is not
+    counted. With pathname semantics nothing but a literal "/" or a special "**" can consume a "/",
+    so the literal slashes are a lower bound on the slashes in the text. If the text is shorter on
+    either count, git's matcher cannot return a match, so we can answer "no" without running it.
+    """
+    n = len(pattern)
+    i = 0
+    need = slashes = 0
+    while i < n:
+        c = pattern[i]
+        if c == _STAR:
+            j = i
+            while j < n and pattern[j] == _STAR:
+                j += 1
+            special = j - i >= 2 and ((i == 0 and boundary) or (i > 0 and pattern[i - 1] == _SLASH))
+            i = j
+            if special and i < n and pattern[i] == _SLASH:
+                i += 1  # the "/" of "**/" may match zero folders
+            continue
+        if c == _BACKSLASH:
+            if i + 1 < n:
+                need += 1
+                if pattern[i + 1] == _SLASH:
+                    slashes += 1
+            i += 2
+            continue
+        if c == _LBRACKET:
+            # Where a bracket ends depends on subtle rules ("[]a]", "[!]a]", "[[:alpha:]]").
+            # Stop counting here: a smaller bound is always safe, a wrong one would not be.
+            break
+        need += 1
+        if c == _SLASH:
+            slashes += 1
+        i += 1
+    return need, (slashes if pathname else 0)
+
+
+def wildmatch(pattern: bytes, text: bytes, *, pathname: bool, casefold: bool = False, boundary: bool = True) -> bool:
+    """True when ``text`` matches ``pattern`` the way git's wildmatch() decides it.
+
+    ``boundary`` is False when ``pattern`` is the rest of a longer pattern whose cut-off part did
+    not end in "/" (see match_pathname); a "**" at its start is then not special."""
     if pathname:
-        pattern = _collapse_doublestar_runs(pattern)
+        pattern = _collapse_doublestar_runs(pattern, boundary)
+    need, slashes = _minimum_needs(pattern, pathname, boundary)
+    if len(text) < need or (slashes and text.count(b"/") < slashes):
+        return False
     stars = pattern.count(b"*")
     needed = 4 * stars + 200
     old = sys.getrecursionlimit()
     if needed > old:
         sys.setrecursionlimit(needed)
     try:
-        return _Wild(pattern, text, pathname, casefold).dowild(0, 0) == MATCH
+        return _Wild(pattern, text, pathname, casefold, boundary).dowild(0, 0) == MATCH
     finally:
         if needed > old:
             sys.setrecursionlimit(old)
