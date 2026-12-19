@@ -41,7 +41,24 @@ Tree mode: a fresh random repository per case, with `.gitignore` files in random
 | seeds 8001-8003, `core.ignorecase=true` | 9,000 | 83,376 | 0 | 0 |
 | **Total** | **18,000** | **166,890** | **0** | **0** |
 
-**Grand total against git: 17,514,090 decisions, 0 mismatches, git never gave up.**
+The file list (`exclusa ls`) compared with `git ls-files --others --exclude-standard` (every untracked, not ignored file) on random repositories with nested `.gitignore` files:
+
+| Run | Repositories compared | Different lists | Single paths also checked | Mismatches |
+|---|---|---|---|---|
+| seeds 9001-9002, case-sensitive | 3,955 | 0 | 37,925 | 0 |
+| seeds 9101-9102, `core.ignorecase=true` | 3,955 | 0 | 36,661 | 0 |
+
+## Runs on Linux, macOS and Windows git (GitHub Actions)
+
+The `prove` job in `.github/workflows/ci.yml` runs on every push and publishes its counts as annotations on the run. Results for commit `b5cb0e8`:
+
+| Runner | git | Decisions | `ls` lists compared | Mismatches |
+|---|---|---|---|---|
+| ubuntu-latest | 2.56.1 | 2,251,292 | 400, 0 different | 0 |
+| macos-latest | 2.56.1 | 2,251,134 | 400, 0 different | 0 |
+| windows-latest | 2.56.1.windows.2 | 1,671,415 | 400, 0 different (the step fails on any difference) | 0 |
+
+**Grand total against git: 23,762,517 decisions on four git builds (2.55 Windows; 2.56.1 Linux, macOS and Windows), plus 8,710 file lists, 0 mismatches, git never gave up.**
 
 ## Speed against git on hostile patterns
 

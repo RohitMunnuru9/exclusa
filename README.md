@@ -4,7 +4,7 @@
 
 **Which files does `.gitignore` exclude? exclusa gives exactly the answer git gives, proves it against git itself, explains *why*, and never hangs, not even on patterns that freeze git.**
 
-Pure Python standard library. Nothing to install. Python 3.11+.
+Pure Python standard library. Nothing to install. Python 3.11+ (on macOS and Linux, type `python3` where this page says `python`).
 
 ## Judge it in 3 minutes
 
