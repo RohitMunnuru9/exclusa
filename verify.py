@@ -76,10 +76,12 @@ def hostile_timings() -> list[tuple[str, float]]:
 
     deep = b"/".join([b"a"] * 300) + b"/c"
     cases = [
-        ("a(/**/b)x50/c, the shape that takes git minutes", b"a" + b"/**/b" * 50 + b"/c", b"a/" + b"b/" * 60 + b"x"),
-        ("(**/)x2000 z against a 300-folder path", b"**/" * 2000 + b"z", deep),
-        ("(*a)x20000, which crashes git for Windows", b"*a" * 20000, b"a" * 4000),
-        ("a/**/ x150 against a 300-folder path", None, None),
+        ("(**/)x20 x, path 100 folders deep (git 2.55: 22.6 s in tools/race_git.py)", b"**/" * 20 + b"x",
+         b"/".join([b"q"] * 100) + b"/y"),
+        ("(a/**/)x24 z, path 60 folders deep (git 2.55: 38.4 s)", b"a/**/" * 24 + b"z", b"/".join([b"a"] * 60) + b"/y"),
+        ("(**/)x2000 z, path 300 folders deep", b"**/" * 2000 + b"z", deep),
+        ("(*a)x20000, one 40 KB line", b"*a" * 20000, b"a" * 4000),
+        ("a/**/ x150 c, every parent of a 300-folder path", None, None),
     ]
     out = []
     for label, pat, text in cases:

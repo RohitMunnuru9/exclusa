@@ -7,7 +7,7 @@ on, and an unknown ``[:class:]`` makes the pattern fail.
 
 The one deliberate difference is speed. ``dowild()`` is a pure function of (pattern position, text
 position), so we memoise it. Git re-explores the same pairs again and again on patterns such as
-``a/**/b/**/b/**/b/c`` and can run for minutes; here each pair is solved once, so the work is bounded
+``a/**/a/**/a/**/z`` and can take tens of seconds per path; here each pair is solved once, so the work is bounded
 by ``len(pattern) * len(text)`` states.
 
 Everything works on bytes, as git does: ``?`` matches one byte, not one character.

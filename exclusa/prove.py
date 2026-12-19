@@ -13,7 +13,7 @@ How git is asked, and why (each rule comes from a way git itself misleads a naiv
 * real files and folders on disk, queried without a trailing "/": a trailing "/" makes git treat
   the path as a folder even when it is a file;
 * system and global git config switched off, ``core.ignorecase`` set explicitly;
-* a timeout on every call: git's own matcher can take minutes on some "**" patterns.
+* a timeout on every call: git's own matcher can take tens of seconds per path on some "**" patterns.
 """
 
 from __future__ import annotations
