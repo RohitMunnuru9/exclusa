@@ -67,7 +67,7 @@ Every number in these two tables is printed by `python verify.py`; nothing is ty
 
 The git times come from `python tools/race_git.py` on the machine used for this build (Windows 11, git 2.55); run it to measure your own git. Where git finishes, exclusa gives the same answer.
 
-Beyond the committed tests, the live prover was run against git for millions more decisions (random patterns, random nested trees, case-sensitive and case-insensitive); [TESTING.md](TESTING.md) lists every run with its count.
+Beyond the committed tests, the live prover was run against git for **17,514,090 decisions with 0 mismatches**: 31,200 random `.gitignore` files on a fixed tree and 18,000 random repositories with nested `.gitignore` files, case-sensitive and case-insensitive. [TESTING.md](TESTING.md) lists every run.
 
 ## Usage
 
