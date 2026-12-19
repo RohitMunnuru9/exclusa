@@ -70,6 +70,13 @@ class Brackets(TreeCase):
     def test_unknown_class_kills_the_line(self):
         self.check(b"f[[:foo:]]\n", {"f1": False, "fo": False})
 
+    def test_unknown_class_kills_the_line_even_with_other_members(self):
+        # git aborts the whole match; it does not just skip the unknown class.
+        self.check(b"f[[:foo:]1]\n", {"f1": False})
+
+    def test_range_includes_both_ends(self):
+        self.check(b"[a-c]\n", {"a": True, "c": True, "d": False})
+
     def test_unterminated_class_is_a_plain_set(self):
         self.check(b"f[[:digit]\n", {"fd": True, "f1": False})
 

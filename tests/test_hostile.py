@@ -90,6 +90,34 @@ class Malformed(TreeCase):
         self.assertTrue(any("not a regular file" in w for w in ex.warnings))
 
 
+class Fuzz(TreeCase):
+    def test_random_bytes_never_crash(self):
+        """Random byte patterns and random byte paths: every call returns an answer or raises
+        exclusa.Error. explain() and lint() must cope too. (This test found a crash on paths with
+        invalid UTF-8 on Windows.)"""
+        import random
+
+        from exclusa._lint import lint_bytes
+        from exclusa.cli import _explain
+
+        rng = random.Random(int(os.environ.get("EXCLUSA_FUZZ_SEED", "7")))
+        alphabet = b"ab/*?[]!^-\\:#. \t\r\n\x00\xc3\xa9\xff"
+        for _ in range(int(os.environ.get("EXCLUSA_FUZZ", "3000"))):
+            gi = bytes(rng.choice(alphabet) for _ in range(rng.randint(0, 40)))
+            self.write(".gitignore", gi)
+            ex = Exclusa(self.root, ignorecase=rng.random() < 0.5)
+            lint_bytes(gi, ignorecase=rng.random() < 0.5)
+            for _ in range(5):
+                path = bytes(rng.choice(alphabet) for _ in range(rng.randint(0, 30)))
+                try:
+                    d = ex.decide(path, is_dir=rng.random() < 0.3)
+                except Error:
+                    continue
+                self.assertIsInstance(d.ignored, bool)
+                for line in _explain(d):
+                    self.assertIsInstance(line, str)
+
+
 class Huge(TreeCase):
     def test_hundred_thousand_line_file(self):
         lines = b"".join(b"pattern-%d-*.tmp\n" % i for i in range(100_000)) + b"target\n"
@@ -162,6 +190,9 @@ class Ambiguous(TreeCase):
         for p in ("a/b.log", "./a/b.log", "a//b.log", "a/./b.log", "a/x/../b.log"):
             with self.subTest(p=p):
                 self.assertTrue(ex.is_ignored(p))
+        anchored = self.ex(b"/a/b.log\n")
+        self.assertTrue(anchored.is_ignored("a/x/../b.log"))  # ".." really goes back up
+        self.assertFalse(anchored.is_ignored("a/x/b.log", is_dir=False))
 
     def test_absolute_path_inside_and_outside(self):
         self.write("a.log")
@@ -181,6 +212,19 @@ class Ambiguous(TreeCase):
     def test_backslash_separator_on_windows(self):
         self.write("a/b.log")
         self.assertTrue(self.ex(b"a/*.log\n").is_ignored("a\\b.log"))
+
+    def test_ignorecase_folds_ascii_only_raw_bytes(self):
+        # Latin-1 \xc9 is "E with acute" in upper case, \xe9 in lower case. git folds ASCII only.
+        ex = self.ex(b"\xc9t\n", ignorecase=True)
+        self.assertFalse(ex.is_ignored(b"\xe9t", is_dir=False))
+        self.assertTrue(ex.is_ignored(b"\xc9T", is_dir=False))
+
+    def test_walk_keeps_files_a_negation_brings_back(self):
+        self.write("a.log")
+        self.write("keep.log")
+        self.write("b.txt")
+        ex = self.ex(b"*.log\n!keep.log\n")
+        self.assertEqual(sorted(ex.walk()), [".gitignore", "b.txt", "keep.log"])
 
     def test_ignorecase_folds_ascii_only(self):
         self.check("ABC\n\u00c9t\u00e9\n".encode(), {"abc": True}, ignorecase=True)
