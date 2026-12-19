@@ -209,7 +209,8 @@ class Misuse(TreeCase):
 
         self.write("a.log")
         ex = self.ex(b"*.log\n")
-        self.assertTrue(ex.is_ignored("a.log") == ex.is_ignored(b"a.log") == ex.is_ignored(pathlib.PurePosixPath("a.log")) is True)
+        answers = {ex.is_ignored("a.log"), ex.is_ignored(b"a.log"), ex.is_ignored(pathlib.PurePosixPath("a.log"))}
+        self.assertEqual(answers, {True})
 
     def test_one_shot_helper(self):
         self.write("a.log")

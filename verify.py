@@ -118,7 +118,8 @@ def main() -> int:
     n_tpl, tpl_checked, tpl_bad, tpl_git = templates()
     d_files, d_checked, d_bad, d_git = differential()
     rows = [
-        ("Official GitHub templates (github/gitignore, CC0)", f"{n_tpl} templates, {tpl_checked:,} paths", f"{tpl_bad} differences from {tpl_git}"),
+        ("Official GitHub templates (github/gitignore, CC0)", f"{n_tpl} templates, {tpl_checked:,} paths",
+         f"{tpl_bad} differences from {tpl_git}"),
         ("Recorded random .gitignore files", f"{d_files:,} files, {d_checked:,} decisions", f"{d_bad} differences from {d_git}"),
         ("Dead '!' rules found by lint in GitHub's Prestashop template", str(dead_negations()), "each confirmed by git"),
         ("Unit tests (python -m unittest)", str(count_tests()), "one command"),

@@ -43,7 +43,8 @@ def _explain(d: Decision) -> list[str]:
         for s in d.shadowed:
             lines.append(f"  Your rule {s.describe()} matches this path but has no effect for that reason.")
         if d.shadowed:
-            lines.append(f"  Fix: exclude the folder's contents instead of the folder, e.g. '{d.via_parent}/*' or '{d.via_parent}/**', then '!' works.")
+            lines.append(f"  Fix: exclude the folder's contents instead of the folder, "
+                         f"e.g. '{d.via_parent}/*' or '{d.via_parent}/**', then '!' works.")
     elif d.rule.negative:
         lines.append(f"{d.path}: NOT ignored. The last matching rule is a '!' rule: {rule}")
     else:
@@ -82,7 +83,8 @@ def _try(pattern: str, path: str, ignorecase: bool) -> int:
 
 
 def main(argv=None) -> int:
-    ap = argparse.ArgumentParser(prog="python -m exclusa", description="Which files does .gitignore exclude? Exactly what git says.")
+    ap = argparse.ArgumentParser(prog="python -m exclusa",
+                                 description="Which files does .gitignore exclude? Exactly what git says.")
     ap.add_argument("--root", default=".", help="top of the working tree (default: current folder)")
     ap.add_argument("--ignorecase", choices=["true", "false"], help="core.ignorecase (default: true on Windows/macOS)")
     ap.add_argument("--excludes-file", help="core.excludesFile to read as well")

@@ -94,7 +94,10 @@ def probes(template: str) -> list[str]:
     ok = []
     for p in sorted(paths):
         parts = p.split("/")
-        if any(not part or part in (".", "..") or BAD.search(part) or part.endswith((" ", ".")) or len(part) > 80 for part in parts):
+        def bad(part: str) -> bool:
+            return not part or part in (".", "..") or bool(BAD.search(part)) or part.endswith((" ", ".")) or len(part) > 80
+
+        if any(bad(part) for part in parts):
             continue
         if len(p) > 180:
             continue
@@ -170,7 +173,8 @@ def main() -> int:
                 print(f"git gave up on {path}; skipped")
                 continue
             records[name] = [[p, d, p.encode() in ignored] for p, d in entries]
-        out = {"source": REPO, "commit": sha, "git": subprocess.run(["git", "--version"], capture_output=True, text=True).stdout.strip(),
+        git_version = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout.strip()
+        out = {"source": REPO, "commit": sha, "git": git_version,
                "ignorecase": False, "templates": records}
         with open(os.path.join(DATA, "templates_expected.json"), "w", encoding="utf-8") as f:
             json.dump(out, f, indent=0, sort_keys=True)

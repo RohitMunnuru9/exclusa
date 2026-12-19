@@ -138,7 +138,9 @@ def run(cases: int, seed: int, ignorecase: bool, verbose: bool = False) -> int:
                 if ours != (p in truth):
                     mismatched += 1
                     if mismatched <= 20:
-                        print(f"MISMATCH case {case}: path {p!r}: git says {'ignored' if p in truth else 'not ignored'}, exclusa says {'ignored' if ours else 'not ignored'}")
+                        git_word = "ignored" if p in truth else "not ignored"
+                        ours_word = "ignored" if ours else "not ignored"
+                        print(f"MISMATCH case {case}: path {p!r}: git says {git_word}, exclusa says {ours_word}")
                         for dirpath, _, files in os.walk(root):
                             if b".git" in dirpath.split(os.sep.encode()):
                                 continue
@@ -233,7 +235,8 @@ def run_matrix(cases: int, seed: int, ignorecase: bool, record: str | None = Non
         shutil.rmtree(tmp, ignore_errors=True)
     secs = time.time() - t0
     print(f"{version}; ignorecase={ignorecase}; seed={seed}; matrix of {len(paths)} paths")
-    print(f"gitignore files: {cases}, decisions checked: {checked}, mismatches: {mismatched}, git gave up: {gave_up}, {secs:.1f}s")
+    print(f"gitignore files: {cases}, decisions checked: {checked}, mismatches: {mismatched}, "
+          f"git gave up: {gave_up}, {secs:.1f}s")
     if record is not None:
         import json
 

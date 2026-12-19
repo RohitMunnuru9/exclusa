@@ -59,14 +59,16 @@ def _bracket_problems(p: bytes) -> list[str]:
 def lint_bytes(data: bytes, *, ignorecase: bool = False) -> list[tuple[int, str, str]]:
     findings: list[tuple[int, str, str]] = []
     if data.startswith((b"\xff\xfe", b"\xfe\xff")) or (len(data) > 1 and data.count(b"\0") > len(data) // 4):
-        findings.append((0, "utf16", "the file looks like UTF-16 (PowerShell 5 '>' writes it): git ignores nothing from it. Save it as UTF-8."))
+        findings.append((0, "utf16", "the file looks like UTF-16 (PowerShell 5 '>' writes it): "
+                                     "git ignores nothing from it. Save it as UTF-8."))
     if b"\r" in data and b"\n" not in data:
         findings.append((0, "cr-only", "lines end in CR only: git reads the whole file as one line."))
     pats = parse(data, source="<lint>")
     for raw_no, raw in enumerate(data.split(b"\n"), 1):
         stripped = raw.rstrip(b"\r")
         if stripped.endswith(b" ") and not stripped.endswith(b"\\ ") and stripped.strip(b" "):
-            findings.append((raw_no, "trailing-space", "trailing spaces are removed by git; escape the last one as '\\ ' if you mean it"))
+            findings.append((raw_no, "trailing-space",
+                             "trailing spaces are removed by git; escape the last one as '\\ ' if you mean it"))
         if stripped[:1] in (b" ", b"\t") and stripped.lstrip(b" \t").startswith(b"#"):
             findings.append((raw_no, "indented-comment", "an indented '#' line is a pattern, not a comment"))
         if stripped.endswith(b"\t"):
@@ -82,14 +84,17 @@ def lint_bytes(data: bytes, *, ignorecase: bool = False) -> list[tuple[int, str,
             for seg in body.split(b"[")[1:]:
                 inner = seg.split(b"]")[0]
                 if any(65 <= c <= 90 for c in inner) and b"[:" not in b"[" + inner:
-                    findings.append((where, "ignorecase-bracket", "with core.ignorecase=true git never matches upper-case letters inside [...]; write them in lower case"))
+                    findings.append((where, "ignorecase-bracket",
+                                     "with core.ignorecase=true git never matches upper-case letters inside [...]; "
+                                     "write them in lower case"))
                     break
         if pat.negative:
             dead = _dead_negation(pats, pat, ignorecase)  # the whole file: a later '!folder/' can revive it
             if dead is not None:
                 folder, rule = dead
                 findings.append((where, "dead-negation",
-                                 f"'!' cannot re-include anything here: its folder '{folder}' is already excluded by line {rule.lineno} ('{rule.line.decode('utf-8', 'replace')}')"))
+                                 f"'!' cannot re-include anything here: its folder '{folder}' is already excluded "
+                                 f"by line {rule.lineno} ('{rule.line.decode('utf-8', 'replace')}')"))
     return sorted(findings, key=lambda f: f[0])
 
 
