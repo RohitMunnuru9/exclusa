@@ -1,0 +1,231 @@
+"""Deciding whether a path is ignored, in the same order git decides it (dir.c: prep_exclude,
+last_matching_pattern_from_lists).
+
+For ``a/b/c.txt`` git walks down the leading directories:
+
+1. Read the root ``.gitignore``.
+2. Check the directory ``a`` against every rule loaded so far. If the last rule that matches is a
+   normal (not ``!``) rule, ``a`` is excluded, and so is everything inside it: the deeper
+   ``.gitignore`` files are never read and no ``!`` rule can bring a file back. This is the
+   "parent directory" rule that surprises people.
+3. Otherwise read ``a/.gitignore`` and do the same for ``a/b``.
+4. Finally check ``a/b/c.txt`` itself.
+
+At each check the rule lists are searched in this order, and the first match wins:
+the deepest ``.gitignore`` first and the root last, then ``.git/info/exclude``, then
+``core.excludesFile``. Within one file the last matching line wins.
+"""
+
+from __future__ import annotations
+
+import os
+import stat
+import sys
+from dataclasses import dataclass, field
+
+from ._patterns import Pattern, matches, read_pattern_file
+
+
+class Error(Exception):
+    """Every problem exclusa reports (bad paths, unreadable roots) is an exclusa.Error."""
+
+
+@dataclass(frozen=True)
+class Decision:
+    """Why a path is or is not ignored."""
+
+    path: str
+    ignored: bool
+    rule: Pattern | None  # the deciding rule, or None when no rule matched
+    via_parent: str | None = None  # set when an excluded parent directory decided it
+    shadowed: tuple[Pattern, ...] = ()  # "!" rules that matched but cannot apply (excluded parent)
+    warnings: tuple[str, ...] = field(default=())
+
+
+def _to_bytes(path) -> bytes:
+    if isinstance(path, bytes):
+        return path
+    if isinstance(path, str):
+        return os.fsencode(path)
+    if isinstance(path, os.PathLike):
+        return os.fsencode(os.fspath(path))
+    raise TypeError(f"path must be str, bytes or os.PathLike, not {type(path).__name__}")
+
+
+class Exclusa:
+    """Answers "is this path ignored?" for one working tree, exactly as git does.
+
+    ``root`` is the top of the working tree (the folder that holds ``.git``).
+    ``ignorecase`` mirrors git's ``core.ignorecase``. Git sets it to true on Windows and macOS when
+    the repository is created, so pass the value your repository has; the default is the
+    platform's usual value.
+    ``excludes_file`` mirrors ``core.excludesFile``.
+    """
+
+    def __init__(self, root=".", *, ignorecase: bool | None = None, excludes_file=None, info_exclude: bool = True) -> None:
+        root_b = _to_bytes(root)
+        try:
+            st = os.stat(root_b)
+        except OSError as exc:
+            raise Error(f"cannot open the root folder {os.fsdecode(root_b)!r}: {exc.strerror}") from None
+        if not stat.S_ISDIR(st.st_mode):
+            raise Error(f"the root {os.fsdecode(root_b)!r} is not a folder")
+        self.root = os.path.abspath(root_b)
+        self.ignorecase = (sys.platform in ("win32", "darwin")) if ignorecase is None else bool(ignorecase)
+        self.warnings: list[str] = []
+        self._dir_lists: dict[bytes, list[Pattern]] = {}
+        self._global: list[Pattern] = []  # info/exclude first, then excludesFile: searched in this order
+        if info_exclude:
+            info = os.path.join(self.root, b".git", b"info", b"exclude")
+            pats, warn = read_pattern_file(info, source=".git/info/exclude", base=b"", follow_symlinks=True)
+            self._note(warn)
+            self._global.append(pats)
+        if excludes_file is not None:
+            ef = _to_bytes(excludes_file)
+            pats, warn = read_pattern_file(ef, source=os.fsdecode(ef), base=b"", follow_symlinks=True)
+            self._note(warn)
+            self._global.append(pats)
+
+    # ------------------------------------------------------------------ helpers
+
+    def _note(self, warning: str | None) -> None:
+        if warning and warning not in self.warnings:
+            self.warnings.append(warning)
+
+    def _dir_list(self, d: bytes) -> list[Pattern]:
+        """Patterns of the .gitignore in directory ``d`` (relative, b"" for the root)."""
+        pats = self._dir_lists.get(d)
+        if pats is None:
+            rel = d + b"/.gitignore" if d else b".gitignore"
+            full = os.path.join(self.root, *rel.split(b"/"))
+            pats, warn = read_pattern_file(full, source=os.fsdecode(rel), base=d + b"/" if d else b"", follow_symlinks=False)
+            self._note(warn)
+            self._dir_lists[d] = pats
+        return pats
+
+    def _last_match(self, lists: list[list[Pattern]], path: bytes, is_dir: bool) -> Pattern | None:
+        for pats in lists:
+            for pat in reversed(pats):
+                if matches(pat, path, is_dir, self.ignorecase):
+                    return pat
+        return None
+
+    def normalize(self, path) -> tuple[bytes, bool]:
+        """Turn a user path into a clean "/"-separated path relative to the root.
+
+        Returns (path, ends_with_slash). Raises exclusa.Error for paths outside the root.
+        """
+        raw = _to_bytes(path)
+        if b"\0" in raw:
+            raise Error("a path cannot contain a NUL byte")
+        if os.sep == "\\":
+            raw = raw.replace(b"\\", b"/")
+        trailing = raw.endswith(b"/")
+        if os.path.isabs(raw):
+            rel = os.path.relpath(raw, self.root)
+            raw = rel.replace(b"\\", b"/") if os.sep == "\\" else rel
+        parts: list[bytes] = []
+        for part in raw.split(b"/"):
+            if part in (b"", b"."):
+                continue
+            if part == b"..":
+                if not parts:
+                    raise Error(f"{os.fsdecode(_to_bytes(path))!r} is outside the root folder")
+                parts.pop()
+                continue
+            parts.append(part)
+        if not parts:
+            raise Error("the path is empty or is the root folder itself")
+        return b"/".join(parts), trailing
+
+    def _is_dir_on_disk(self, rel: bytes) -> bool:
+        try:
+            st = os.lstat(os.path.join(self.root, *rel.split(b"/")))
+        except OSError:
+            return False
+        return stat.S_ISDIR(st.st_mode)
+
+    # ------------------------------------------------------------------ API
+
+    def decide(self, path, *, is_dir: bool | None = None) -> Decision:
+        """Full decision for one path: whether it is ignored, and the rule that decided it."""
+        rel, trailing = self.normalize(path)
+        if is_dir is None:
+            is_dir = trailing or self._is_dir_on_disk(rel)
+        shown = os.fsdecode(rel)
+        parts = rel.split(b"/")
+        lists: list[list[Pattern]] = [self._dir_list(b"")]
+        for depth in range(1, len(parts)):
+            d = b"/".join(parts[:depth])
+            pat = self._last_match(lists + self._global, d, True)
+            if pat is not None and not pat.negative:
+                shadowed = tuple(
+                    p for p in self._all_candidates(lists, parts, depth)
+                    if p.negative and matches(p, rel, is_dir, self.ignorecase)
+                )
+                return Decision(shown, True, pat, via_parent=os.fsdecode(d), shadowed=shadowed, warnings=tuple(self.warnings))
+            lists.insert(0, self._dir_list(d))
+        pat = self._last_match(lists + self._global, rel, is_dir)
+        return Decision(shown, pat is not None and not pat.negative, pat, warnings=tuple(self.warnings))
+
+    def _all_candidates(self, lists, parts, depth):
+        """Rules that would apply below an excluded directory, for explaining dead "!" rules."""
+        out = [p for pats in lists + self._global for p in pats]
+        # .gitignore files inside the excluded directory are never read by git, but a reader
+        # may have put a "!" rule there; look at them too so explain() can mention them.
+        for k in range(depth, len(parts)):
+            d = b"/".join(parts[:k])
+            full = os.path.join(self.root, *d.split(b"/"), b".gitignore")
+            if os.path.isfile(full):
+                out.extend(self._dir_list(d))
+        return out
+
+    def is_ignored(self, path, *, is_dir: bool | None = None) -> bool:
+        """True when git would ignore ``path``. ``is_dir`` defaults to what is on disk."""
+        return self.decide(path, is_dir=is_dir).ignored
+
+    def walk(self, top=b""):
+        """Yield every file under ``top`` that git would not ignore, as "/"-separated str paths.
+
+        Like git it never enters an ignored directory, never follows symbolic links and skips ``.git``.
+        """
+        start, _ = self.normalize(top) if _to_bytes(top) not in (b"", b".") else (b"", False)
+        yield from self._walk(start)
+
+    def _walk(self, start: bytes):
+        lists_stack: list[list[Pattern]] = []
+        if start:
+            d = self.decide(start, is_dir=True)
+            if d.ignored:
+                return
+            parts = start.split(b"/")
+            lists_stack = [self._dir_list(b"/".join(parts[:k])) for k in range(len(parts), -1, -1)]
+        else:
+            lists_stack = [self._dir_list(b"")]
+        stack = [(start, lists_stack)]
+        while stack:
+            d, lists = stack.pop()
+            full = os.path.join(self.root, *d.split(b"/")) if d else self.root
+            try:
+                entries = sorted(os.scandir(full), key=lambda e: e.name)
+            except OSError as exc:
+                self._note(f"cannot list {os.fsdecode(d) or '.'}: {exc.strerror}")
+                continue
+            subdirs = []
+            for e in entries:
+                name = e.name
+                if name == b".git":
+                    continue
+                rel = d + b"/" + name if d else name
+                try:
+                    is_dir = e.is_dir(follow_symlinks=False)
+                except OSError:
+                    is_dir = False
+                pat = self._last_match(lists + self._global, rel, is_dir)
+                if pat is not None and not pat.negative:
+                    continue
+                if is_dir:
+                    subdirs.append((rel, [self._dir_list(rel)] + lists))
+                else:
+                    yield os.fsdecode(rel)
+            stack.extend(reversed(subdirs))
