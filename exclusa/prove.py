@@ -35,6 +35,7 @@ NAMES = [b"a", b"b", b"foo", b"Foo", b"bar", b"x.txt", b"a.log", b"b.LOG", b"dir
 PIECES = [b"a", b"b", b"foo", b"bar", b"x", b"z", b"A", b".txt", b".log", b"build", b"keep", b".env", b"e", b"o",
           b"*", b"*", b"**", b"?", b"[ab]", b"[!a]", b"[^a]", b"[a-z]", b"[z-a]", b"[A-Z]", b"[[:digit:]]",
           b"[[:upper:]]", b"[[:alpha:]]", b"[]]", b"[", b"\\", b"\\*", b"\\#", b"\\!", b"\\ ", b" ", b".",
+          b"**/**/", b"/**/**/", b"**/**", b"***/", b"/***", b"**\\/", b"\\**/",
           b"/", b"/", b"**/", b"/**", b"/**/", b"[CD]", b"c\\ d", b"[[:foo:]]", b"\xc3\xa9", b"?\xa9"]
 
 
@@ -152,12 +153,103 @@ def run(cases: int, seed: int, ignorecase: bool, verbose: bool = False) -> int:
     return 1 if mismatched else 0
 
 
+def matrix_tree(root: bytes) -> list[tuple[bytes, bool]]:
+    """A fixed tree of a few hundred paths, every name at the top and under nested folders."""
+    rng = random.Random(0)
+    names = [n for n in NAMES if not (os.name == "nt" and (b"?" in n or n.endswith(b" ")))]
+    made: list[tuple[bytes, bool]] = []
+    seen_lower: set[bytes] = set()
+
+    def add(rel: bytes, is_dir: bool) -> bool:
+        if rel.lower() in seen_lower:  # case-insensitive file systems cannot hold both
+            return False
+        full = os.path.join(root, *rel.split(b"/"))
+        if is_dir:
+            os.makedirs(full, exist_ok=True)
+        else:
+            open(full, "wb").close()
+        seen_lower.add(rel.lower())
+        made.append((rel, is_dir))
+        return True
+
+    for top in names:
+        if rng.random() < 0.6 and add(top, True):
+            for mid in rng.sample(names, 9):
+                rel = top + b"/" + mid
+                if rng.random() < 0.5 and add(rel, True):
+                    for leaf in rng.sample(names, 7):
+                        if rng.random() < 0.2 and add(rel + b"/" + leaf, True):
+                            for deep in rng.sample(names, 3):
+                                add(rel + b"/" + leaf + b"/" + deep, False)
+                        else:
+                            add(rel + b"/" + leaf, False)
+                else:
+                    add(rel, False)
+        else:
+            add(top, False)
+    return made
+
+
+def run_matrix(cases: int, seed: int, ignorecase: bool, record: str | None = None) -> int:
+    """Many random .gitignore files against one fixed tree: millions of decisions per hour."""
+    if shutil.which("git") is None:
+        print("git is not installed: nothing to prove against.")
+        return 2
+    version = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout.strip()
+    rng = random.Random(seed)
+    tmp = tempfile.mkdtemp(prefix="exclusa-matrix-")
+    rows = []
+    checked = mismatched = gave_up = 0
+    t0 = time.time()
+    try:
+        subprocess.run(["git", "init", "-q", tmp], check=True, env=_git_env(tmp))
+        root = os.fsencode(tmp)
+        tree = matrix_tree(root)
+        paths = [p for p, _ in tree]
+        gi = os.path.join(root, b".gitignore")
+        for case in range(cases):
+            content = b"\n".join(_rand_pattern(rng) for _ in range(rng.randint(1, 4))) + b"\n"
+            with open(gi, "wb") as f:
+                f.write(content)
+            truth = git_ignored(tmp, paths, ignorecase)
+            if truth is None:
+                gave_up += 1
+                continue
+            ex = Exclusa(root, ignorecase=ignorecase, info_exclude=False)
+            for p, is_dir in tree:
+                ours = ex.is_ignored(p, is_dir=is_dir)
+                checked += 1
+                if ours != (p in truth):
+                    mismatched += 1
+                    if mismatched <= 20:
+                        print(f"MISMATCH: .gitignore={content!r} path={p!r} ({'dir' if is_dir else 'file'}): "
+                              f"git={'ignored' if p in truth else 'kept'} exclusa={'ignored' if ours else 'kept'}")
+            if record is not None:
+                rows.append([content.decode("latin-1"), "".join("1" if p in truth else "0" for p in paths)])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    secs = time.time() - t0
+    print(f"{version}; ignorecase={ignorecase}; seed={seed}; matrix of {len(paths)} paths")
+    print(f"gitignore files: {cases}, decisions checked: {checked}, mismatches: {mismatched}, git gave up: {gave_up}, {secs:.1f}s")
+    if record is not None:
+        import json
+
+        with open(record, "w", encoding="utf-8") as f:
+            json.dump({"git": version, "ignorecase": ignorecase, "seed": seed,
+                       "paths": [[p.decode("utf-8"), d] for p, d in tree], "cases": rows}, f)
+    return 1 if mismatched else 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m exclusa.prove", description=__doc__.split("\n")[0])
     ap.add_argument("--cases", type=int, default=300)
     ap.add_argument("--seed", type=int, default=2026)
     ap.add_argument("--ignorecase", action="store_true")
+    ap.add_argument("--matrix", action="store_true", help="one fixed tree, many random .gitignore files (much faster)")
+    ap.add_argument("--record", help="with --matrix: save git's answers to this JSON file")
     a = ap.parse_args(argv)
+    if a.matrix:
+        return run_matrix(a.cases, a.seed, a.ignorecase, a.record)
     return run(a.cases, a.seed, a.ignorecase)
 
 
