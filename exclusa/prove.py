@@ -1,0 +1,165 @@
+"""Prove exclusa against the git on this machine.
+
+    python -m exclusa.prove [--cases N] [--seed S] [--ignorecase]
+
+Each round builds a small random repository on disk (random folders, files and nested
+.gitignore files full of tricky patterns), asks ``git check-ignore`` which paths are ignored, asks
+exclusa the same question, and compares. Any difference is printed with everything needed to
+reproduce it. The cases are generated, so they are not cases we chose.
+
+How git is asked, and why (each rule comes from a way git itself misleads a naive harness):
+
+* plain ``check-ignore`` (no ``-v``): ``-v`` crashes or prints garbage on paths 24+ levels deep;
+* real files and folders on disk, queried without a trailing "/": a trailing "/" makes git treat
+  the path as a folder even when it is a file;
+* system and global git config switched off, ``core.ignorecase`` set explicitly;
+* a timeout on every call: git's own matcher can take minutes on some "**" patterns.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from ._engine import Exclusa
+
+NAMES = [b"a", b"b", b"foo", b"Foo", b"bar", b"x.txt", b"a.log", b"b.LOG", b"dir.yaml", b".env", b".env.example",
+         b"keep", b"build", b"node_modules", b"c d", b"#hash", b"!bang", b"z", b"A", b"caf\xc3\xa9", b"x[1]", b"q?"]
+
+PIECES = [b"a", b"b", b"foo", b"bar", b"x", b"z", b"A", b".txt", b".log", b"build", b"keep", b".env", b"e", b"o",
+          b"*", b"*", b"**", b"?", b"[ab]", b"[!a]", b"[^a]", b"[a-z]", b"[z-a]", b"[A-Z]", b"[[:digit:]]",
+          b"[[:upper:]]", b"[[:alpha:]]", b"[]]", b"[", b"\\", b"\\*", b"\\#", b"\\!", b"\\ ", b" ", b".",
+          b"/", b"/", b"**/", b"/**", b"/**/", b"[CD]", b"c\\ d", b"[[:foo:]]", b"\xc3\xa9", b"?\xa9"]
+
+
+def _rand_pattern(rng: random.Random) -> bytes:
+    p = b"".join(rng.choice(PIECES) for _ in range(rng.randint(1, 5)))
+    roll = rng.random()
+    if roll < 0.25:
+        p = b"!" + p
+    elif roll < 0.30:
+        p = b"#" + p
+    if rng.random() < 0.15:
+        p = b"/" + p
+    if rng.random() < 0.20:
+        p = p + b"/"
+    if rng.random() < 0.05:
+        p = p + b"  "
+    return p
+
+
+def _rand_tree(rng: random.Random, depth: int = 0) -> dict:
+    tree = {}
+    for _ in range(rng.randint(1, 4)):
+        name = rng.choice(NAMES)
+        if os.name == "nt" and (b"?" in name or name.endswith(b" ")):
+            continue
+        if depth < 3 and rng.random() < 0.45:
+            tree[name] = _rand_tree(rng, depth + 1)
+        else:
+            tree[name] = None
+    return tree
+
+
+def _materialise(root: bytes, tree: dict, rng: random.Random, paths: list, rel: bytes = b"") -> None:
+    for name, sub in tree.items():
+        p = os.path.join(root, name)
+        r = rel + b"/" + name if rel else name
+        if os.path.lexists(p):
+            continue  # name collision on a case-insensitive file system
+        if sub is None:
+            with open(p, "wb"):
+                pass
+            paths.append(r)
+        else:
+            os.mkdir(p)
+            paths.append(r)
+            if rng.random() < 0.5:
+                with open(os.path.join(p, b".gitignore"), "wb") as f:
+                    f.write(b"\n".join(_rand_pattern(rng) for _ in range(rng.randint(1, 4))) + b"\n")
+            _materialise(p, sub, rng, paths, r)
+
+
+def _git_env(home: str) -> dict:
+    env = dict(os.environ)
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, HOME=home, XDG_CONFIG_HOME=home,
+               LC_ALL="C", GIT_TERMINAL_PROMPT="0")
+    return env
+
+
+def git_ignored(repo: str, paths: list[bytes], ignorecase: bool, timeout: float = 20.0) -> set[bytes] | None:
+    """The subset of ``paths`` git reports as ignored, or None if git gave up (crash or timeout)."""
+    env = _git_env(repo)
+    cmd = ["git", "-c", f"core.ignorecase={'true' if ignorecase else 'false'}", "-c", "core.excludesFile=" + os.devnull,
+           "check-ignore", "--no-index", "-z", "--stdin"]
+    try:
+        r = subprocess.run(cmd, cwd=repo, input=b"\0".join(paths) + b"\0", capture_output=True, env=env, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return None
+    if r.returncode not in (0, 1):
+        return None
+    return {p for p in r.stdout.split(b"\0") if p}
+
+
+def run(cases: int, seed: int, ignorecase: bool, verbose: bool = False) -> int:
+    if shutil.which("git") is None:
+        print("git is not installed: nothing to prove against.")
+        return 2
+    version = subprocess.run(["git", "--version"], capture_output=True, text=True).stdout.strip()
+    rng = random.Random(seed)
+    checked = mismatched = gave_up = 0
+    t0 = time.time()
+    for case in range(cases):
+        tmp = tempfile.mkdtemp(prefix="exclusa-prove-")
+        try:
+            subprocess.run(["git", "init", "-q", tmp], check=True, env=_git_env(tmp))
+            root = os.fsencode(tmp)
+            with open(os.path.join(root, b".gitignore"), "wb") as f:
+                f.write(b"\n".join(_rand_pattern(rng) for _ in range(rng.randint(1, 6))) + b"\n")
+            paths: list[bytes] = []
+            _materialise(root, _rand_tree(rng), rng, paths)
+            if not paths:
+                continue
+            truth = git_ignored(tmp, paths, ignorecase)
+            if truth is None:
+                gave_up += 1
+                continue
+            ex = Exclusa(root, ignorecase=ignorecase, info_exclude=False)
+            for p in paths:
+                ours = ex.is_ignored(p)
+                checked += 1
+                if ours != (p in truth):
+                    mismatched += 1
+                    if mismatched <= 20:
+                        print(f"MISMATCH case {case}: path {p!r}: git says {'ignored' if p in truth else 'not ignored'}, exclusa says {'ignored' if ours else 'not ignored'}")
+                        for dirpath, _, files in os.walk(root):
+                            if b".git" in dirpath.split(os.sep.encode()):
+                                continue
+                            if b".gitignore" in files:
+                                with open(os.path.join(dirpath, b".gitignore"), "rb") as f:
+                                    print(f"   {os.path.relpath(dirpath, root)!r}/.gitignore = {f.read()!r}")
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    secs = time.time() - t0
+    print(f"{version}; ignorecase={ignorecase}; seed={seed}")
+    print(f"cases: {cases}, paths checked: {checked}, mismatches: {mismatched}, git gave up: {gave_up}, {secs:.1f}s")
+    return 1 if mismatched else 0
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m exclusa.prove", description=__doc__.split("\n")[0])
+    ap.add_argument("--cases", type=int, default=300)
+    ap.add_argument("--seed", type=int, default=2026)
+    ap.add_argument("--ignorecase", action="store_true")
+    a = ap.parse_args(argv)
+    return run(a.cases, a.seed, a.ignorecase)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
