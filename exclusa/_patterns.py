@@ -178,11 +178,107 @@ def match_pathname(pat: Pattern, path: bytes, casefold: bool) -> bool:
             return False
         if not _ncmp(p[:prefix], name[:prefix], casefold):
             return False
+        lit = p[:prefix]
         p = p[prefix:]
         name = name[prefix:]
         if not p and not name:
             return True
+        # The cut-off literal part decides whether a "**" at the start of the rest is special.
+        return wildmatch(p, name, pathname=True, casefold=casefold, boundary=lit.endswith(b"/"))
     return wildmatch(p, name, pathname=True, casefold=casefold)
+
+
+def _rest_after_literal(pat: Pattern) -> tuple[bytes, bytes]:
+    """Split a pathname pattern the way match_pathname() does: (literal prefix, the rest)."""
+    p = pat.pattern
+    prefix = pat.literal_len
+    if p.startswith(b"/"):
+        p = p[1:]
+        prefix -= 1
+    return p[:prefix], p[prefix:]
+
+
+def _is_doublestar_segment(seg: bytes) -> bool:
+    return len(seg) >= 2 and seg.count(b"*") == len(seg)
+
+
+_HEAVY_CACHE: dict[bytes, list[bytes] | None] = {}
+
+
+def heavy_segments(pat: Pattern) -> list[bytes] | None:
+    """The segments of the pattern's rest, when it is worth matching folder by folder.
+
+    Patterns with several "**" segments are matched against every parent folder of a path; with
+    the plain matcher that costs one full match per folder. For those patterns we instead walk the
+    path once, segment by segment (see prefix_matches). Only "simple" patterns qualify: no
+    backslash, no bracket, no empty segment; everything else keeps git's exact algorithm.
+    """
+    key = pat.pattern + b"\0" + bytes([pat.literal_len % 256]) + pat.base
+    if key in _HEAVY_CACHE:
+        return _HEAVY_CACHE[key]
+    lit, rest = _rest_after_literal(pat)
+    segs = rest.split(b"/")
+    ok = (not pat.no_dir and rest and (not lit or lit.endswith(b"/")) and b"\\" not in rest and b"[" not in rest and all(segs)
+          and sum(_is_doublestar_segment(s) for s in segs) >= 3)
+    result = segs if ok else None
+    if len(_HEAVY_CACHE) > 10000:
+        _HEAVY_CACHE.clear()
+    _HEAVY_CACHE[key] = result
+    return result
+
+
+def prefix_matches(pat: Pattern, segs: list[bytes], path: bytes, casefold: bool) -> set[int]:
+    """For a heavy pattern: the k (number of path segments) whose prefix the pattern matches.
+
+    Equivalent to running match_pathname() on each "a", "a/b", "a/b/c"... of ``path``:
+    the literal prefix is compared the same way, and in the rest a "**" segment matches zero or
+    more whole segments (one or more when it is the last segment, because the text then has to
+    continue after the "/"), while any other segment matches exactly one text segment through
+    git's own matcher. tests/test_selfcheck.py compares the two on hundreds of thousands of cases.
+    """
+    lit, _ = _rest_after_literal(pat)
+    base = pat.base[:-1] if pat.base else b""
+    parts = path.split(b"/")
+    base_segs = base.count(b"/") + 1 if base else 0
+    if base and not _ncmp(path[: len(base) + 1], base + b"/", casefold):
+        return set()
+    name = path[len(base) + 1 :] if base else path
+    if len(name) < len(lit) or not _ncmp(name[: len(lit)], lit, casefold):
+        return set()
+    T = name[len(lit) :].split(b"/")
+    n = len(T)
+    m = len(segs)
+    cache: dict[tuple[int, int], bool] = {}
+    reach = [False] * (n + 1)
+    reach[0] = True
+    for i, seg in enumerate(segs):
+        nxt = [False] * (n + 1)
+        if _is_doublestar_segment(seg):
+            last = i == m - 1
+            first = next((j for j in range(n + 1) if reach[j]), None)
+            if first is not None:
+                for j in range(first + (1 if last else 0), n + 1):
+                    nxt[j] = True
+        else:
+            for j in range(n):
+                if reach[j]:
+                    key = (i, j)
+                    hit = cache.get(key)
+                    if hit is None:
+                        hit = wildmatch(seg, T[j], pathname=True, casefold=casefold)
+                        cache[key] = hit
+                    if hit:
+                        nxt[j + 1] = True
+        reach = nxt
+    out = set()
+    for k in range(base_segs + 1, len(parts) + 1):
+        name_k = b"/".join(parts[base_segs:k])
+        if len(name_k) < len(lit):
+            continue
+        j = name_k[len(lit) :].count(b"/") + 1
+        if reach[j]:
+            out.add(k)
+    return out
 
 
 def matches(pat: Pattern, path: bytes, is_dir: bool, casefold: bool) -> bool:

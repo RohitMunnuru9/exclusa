@@ -23,7 +23,7 @@ import stat
 import sys
 from dataclasses import dataclass, field
 
-from ._patterns import Pattern, matches, read_pattern_file
+from ._patterns import Pattern, heavy_segments, matches, prefix_matches, read_pattern_file
 
 
 class Error(Exception):
@@ -74,6 +74,7 @@ class Exclusa:
         self.ignorecase = (sys.platform in ("win32", "darwin")) if ignorecase is None else bool(ignorecase)
         self.warnings: list[str] = []
         self._dir_lists: dict[bytes, list[Pattern]] = {}
+        self._prefix_cache: dict[tuple[int, bytes], set[int]] = {}
         self._global: list[Pattern] = []  # info/exclude first, then excludesFile: searched in this order
         if info_exclude:
             info = os.path.join(self.root, b".git", b"info", b"exclude")
@@ -103,9 +104,24 @@ class Exclusa:
             self._dir_lists[d] = pats
         return pats
 
-    def _last_match(self, lists: list[list[Pattern]], path: bytes, is_dir: bool) -> Pattern | None:
+    def _last_match(self, lists: list[list[Pattern]], path: bytes, is_dir: bool, full: bytes | None = None) -> Pattern | None:
+        """The rule that decides ``path``. ``full`` is the whole path being decided when ``path``
+        is one of its parent folders; heavy patterns then match all parents in one pass."""
         for pats in lists:
             for pat in reversed(pats):
+                if full is not None and not (pat.dir_only and not is_dir):
+                    segs = heavy_segments(pat)
+                    if segs is not None:
+                        key = (id(pat), full)
+                        ks = self._prefix_cache.get(key)
+                        if ks is None:
+                            if len(self._prefix_cache) > 4096:
+                                self._prefix_cache.clear()
+                            ks = prefix_matches(pat, segs, full, self.ignorecase)
+                            self._prefix_cache[key] = ks
+                        if path.count(b"/") + 1 in ks:
+                            return pat
+                        continue
                 if matches(pat, path, is_dir, self.ignorecase):
                     return pat
         return None
@@ -164,7 +180,7 @@ class Exclusa:
             if exists:
                 full = os.path.join(full, parts[depth - 1])
                 exists = d in self._dir_lists or os.path.isdir(full)
-            pat = self._last_match(lists + self._global, d, True)
+            pat = self._last_match(lists + self._global, d, True, rel)
             if pat is not None and not pat.negative:
                 shadowed = tuple(
                     p for p in self._all_candidates(lists, parts, depth)
@@ -174,7 +190,7 @@ class Exclusa:
             sub = self._dir_list(d) if exists else None
             if sub:  # empty lists change nothing; skipping them keeps very deep paths fast
                 lists.insert(0, sub)
-        pat = self._last_match(lists + self._global, rel, is_dir)
+        pat = self._last_match(lists + self._global, rel, is_dir, rel)
         return Decision(shown, pat is not None and not pat.negative, pat, warnings=tuple(self.warnings))
 
     def _all_candidates(self, lists, parts, depth):
