@@ -190,7 +190,7 @@ def matrix_tree(root: bytes) -> list[tuple[bytes, bool]]:
     return made
 
 
-def run_matrix(cases: int, seed: int, ignorecase: bool, record: str | None = None) -> int:
+def run_matrix(cases: int, seed: int, ignorecase: bool, record: str | None = None, progress: int = 0) -> int:
     """Many random .gitignore files against one fixed tree: millions of decisions per hour."""
     if shutil.which("git") is None:
         print("git is not installed: nothing to prove against.")
@@ -226,6 +226,9 @@ def run_matrix(cases: int, seed: int, ignorecase: bool, record: str | None = Non
                               f"git={'ignored' if p in truth else 'kept'} exclusa={'ignored' if ours else 'kept'}")
             if record is not None:
                 rows.append([content.decode("latin-1"), "".join("1" if p in truth else "0" for p in paths)])
+            if progress and (case + 1) % progress == 0:
+                print(f"progress: {case + 1} gitignore files, {checked} decisions, {mismatched} mismatches, "
+                      f"{gave_up} gave up, {time.time() - t0:.0f}s", flush=True)
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     secs = time.time() - t0
@@ -247,9 +250,10 @@ def main(argv=None) -> int:
     ap.add_argument("--ignorecase", action="store_true")
     ap.add_argument("--matrix", action="store_true", help="one fixed tree, many random .gitignore files (much faster)")
     ap.add_argument("--record", help="with --matrix: save git's answers to this JSON file")
+    ap.add_argument("--progress", type=int, default=0, help="with --matrix: print a progress line every N files")
     a = ap.parse_args(argv)
     if a.matrix:
-        return run_matrix(a.cases, a.seed, a.ignorecase, a.record)
+        return run_matrix(a.cases, a.seed, a.ignorecase, a.record, a.progress)
     return run(a.cases, a.seed, a.ignorecase)
 
 
