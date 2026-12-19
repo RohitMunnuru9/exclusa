@@ -55,7 +55,7 @@ Every number in these two tables is printed by `python verify.py`; nothing is ty
 | Official GitHub templates (github/gitignore, CC0) | 314 templates, 34,030 paths | 0 differences from git version 2.55.0.windows.2 |
 | Recorded random .gitignore files | 1,200 files, 667,200 decisions | 0 differences from git version 2.55.0.windows.2 |
 | Dead '!' rules found by lint in GitHub's Prestashop template | 18 | each confirmed by git |
-| Unit tests (python -m unittest) | 84 | one command |
+| Unit tests (python -m unittest) | 89 | one command |
 
 | Hostile pattern | exclusa time |
 |---|---|
@@ -67,7 +67,7 @@ Every number in these two tables is printed by `python verify.py`; nothing is ty
 
 The git times come from `python tools/race_git.py` on the machine used for this build (Windows 11, git 2.55); run it to measure your own git. Where git finishes, exclusa gives the same answer.
 
-Beyond the committed tests, the live prover was run against git for **17,514,090 decisions with 0 mismatches**: 31,200 random `.gitignore` files on a fixed tree and 18,000 random repositories with nested `.gitignore` files, case-sensitive and case-insensitive. [TESTING.md](TESTING.md) lists every run.
+Beyond the committed tests, the live prover was run against git for **17,514,090 decisions with 0 mismatches**: 31,200 random `.gitignore` files on a fixed tree and 18,000 random repositories with nested `.gitignore` files, case-sensitive and case-insensitive. [TESTING.md](TESTING.md) lists every run, and the mutation test: 32 deliberately broken versions of the code, each removing one rule, and all 32 make a test fail.
 
 ## Usage
 

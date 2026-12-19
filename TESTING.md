@@ -71,6 +71,25 @@ The `prove` job in `.github/workflows/ci.yml` runs on every push and publishes i
 | `(a/**/)x20 z`, path 60 folders deep | 3.59 s | 0.010 s |
 | `(a/**/)x24 z`, path 60 folders deep | 38.36 s | 0.021 s |
 
+## Mutation testing: would the tests notice a broken rule?
+
+`python tools/mutate.py` makes 32 mutants. Each is one small edit to the real source that removes or bends exactly one rule of git's behaviour: the BOM, CR and NUL rules, comment lines, trailing spaces versus tabs, `!`, trailing `/`, anchoring, the 100 MiB limit, ASCII-only case folding, `?` and `*` not crossing `/`, the `**` boundary rule, `**/` matching zero folders, `[^...]`, range ends, `[z-a]`, unknown classes, brackets never matching `/`, the ignorecase bracket quirk, the length pre-check, the parent-folder rule, deepest-file precedence, last-line-wins, `.gitignore` over `info/exclude`, `..` in paths, `ls` with `!`, lint's dead-negation check, and the one-pass `**` matcher. Each mutant runs against a copy of the repository; the working tree is never touched.
+
+| Run | Killed | Survived |
+|---|---|---|
+| first run | 27 of 32 | 5 |
+| after adding the missing tests | **32 of 32** | **0** |
+
+The five survivors of the first run were real gaps, and each led to a new test:
+
+* ASCII-only case folding: the only test used UTF-8 `É`/`é`, whose bytes do not fold under Latin-1 either; now a raw-byte test (`\xC9t` against `\xE9t`, checked with git).
+* An unknown `[:class:]` kills the line: the test bracket had no other member; now `f[[:foo:]1]` against `f1`.
+* `a/x/../b` means `a/b`: the test pattern matched either way; now an anchored pattern.
+* `ls` keeps files a `!` rule brings back: now tested.
+* "Ranges include their first character" turned out to be an **equivalent mutant**: git's matcher tests the first character of a range on its own before reading the `-`, so that edit cannot change any answer. It was replaced by an observable mutant (ranges include their last character), which the tests kill.
+
+Writing the raw-byte test then exposed a crash: on Windows, a path that is not valid UTF-8 made Python's own path functions raise. A new fuzz test (`test_hostile.Fuzz`: random byte patterns and paths through `decide`, `explain` and `lint`) found three more places, and all are fixed: such a path now gets an answer, or a clear `exclusa.Error` when it is an absolute path that cannot exist.
+
 ## The bug the prover found
 
 One mismatch appeared during the build: `/!b**/**/` against the folder `!bang`. exclusa treated the `**` after the literal prefix `!b` as special; git 2.52 and later treat a `**` that does not follow `/` as an ordinary `*`. The fix (commit `73e5a20`) passes a `boundary` flag from the prefix comparison into the matcher, and `test_must_pass.Anchoring.test_doublestar_after_a_letter_is_an_ordinary_star` keeps it fixed. All runs listed above that report 0 mismatches were made after that fix.
