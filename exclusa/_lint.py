@@ -85,7 +85,7 @@ def lint_bytes(data: bytes, *, ignorecase: bool = False) -> list[tuple[int, str,
                     findings.append((where, "ignorecase-bracket", "with core.ignorecase=true git never matches upper-case letters inside [...]; write them in lower case"))
                     break
         if pat.negative:
-            dead = _dead_negation(pats[:i], pat, ignorecase)
+            dead = _dead_negation(pats, pat, ignorecase)  # the whole file: a later '!folder/' can revive it
             if dead is not None:
                 folder, rule = dead
                 findings.append((where, "dead-negation",
