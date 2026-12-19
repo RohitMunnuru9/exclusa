@@ -154,9 +154,16 @@ class Exclusa:
             is_dir = trailing or self._is_dir_on_disk(rel)
         shown = os.fsdecode(rel)
         parts = rel.split(b"/")
-        lists: list[list[Pattern]] = [self._dir_list(b"")]
+        root_list = self._dir_list(b"")
+        lists: list[list[Pattern]] = [root_list] if root_list else []
+        d = b""
+        full = self.root
+        exists = True  # once a folder is missing on disk, no deeper .gitignore can exist
         for depth in range(1, len(parts)):
-            d = b"/".join(parts[:depth])
+            d = d + b"/" + parts[depth - 1] if d else parts[0]
+            if exists:
+                full = os.path.join(full, parts[depth - 1])
+                exists = d in self._dir_lists or os.path.isdir(full)
             pat = self._last_match(lists + self._global, d, True)
             if pat is not None and not pat.negative:
                 shadowed = tuple(
@@ -164,7 +171,9 @@ class Exclusa:
                     if p.negative and matches(p, rel, is_dir, self.ignorecase)
                 )
                 return Decision(shown, True, pat, via_parent=os.fsdecode(d), shadowed=shadowed, warnings=tuple(self.warnings))
-            lists.insert(0, self._dir_list(d))
+            sub = self._dir_list(d) if exists else None
+            if sub:  # empty lists change nothing; skipping them keeps very deep paths fast
+                lists.insert(0, sub)
         pat = self._last_match(lists + self._global, rel, is_dir)
         return Decision(shown, pat is not None and not pat.negative, pat, warnings=tuple(self.warnings))
 
