@@ -48,6 +48,11 @@ class Anchoring(TreeCase):
     def test_escaped_slash_after_doublestar_does_not_match_top_level(self):
         self.check(b"**\\/foo\n", {"foo": False})
 
+    def test_doublestar_after_a_letter_is_an_ordinary_star(self):
+        # git 2.52+: "**" is special only after "/". Found by the differential prover against git.
+        self.check(b"foo**/bar\n", {"foobar": False, "foox/bar": True, "foo/x/bar": False})
+        self.check(b"/!b**/**/\n", {"!bang/": False})
+
     def test_star_runs(self):
         self.check(b"**.log\n", {"a.log": True, "d/b.log": True})
 
