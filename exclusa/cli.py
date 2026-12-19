@@ -1,0 +1,161 @@
+"""Command line: python -m exclusa <command> ...
+
+    check PATH...        like `git check-ignore -v`: print the rule that ignores each path
+    ls [FOLDER]          list the files git would not ignore, without needing git
+    explain PATH         say, step by step, why a path is or is not ignored
+    lint [FILE]          find lines that silently do nothing (default: ./.gitignore)
+    try PATTERN PATH     test one pattern against one path, side by side with your git
+
+Exit codes follow git check-ignore: 0 = something is ignored, 1 = nothing is ignored,
+128 = error. `lint` exits 1 when it finds problems.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+
+from ._engine import Decision, Error, Exclusa
+from ._lint import lint_bytes
+
+
+def _out(text: str) -> None:
+    try:
+        sys.stdout.write(text + "\n")
+    except UnicodeEncodeError:
+        enc = sys.stdout.encoding or "utf-8"
+        sys.stdout.write(text.encode(enc, "backslashreplace").decode(enc) + "\n")
+
+
+def _explain(d: Decision) -> list[str]:
+    lines = []
+    if d.rule is None:
+        lines.append(f"{d.path}: NOT ignored. No rule in any ignore file matches it.")
+        return lines
+    rule = d.rule.describe()
+    if d.via_parent:
+        lines.append(f"{d.path}: IGNORED, because its folder '{d.via_parent}/' is excluded by {rule}")
+        lines.append(f"  git never looks inside an excluded folder, so nothing below '{d.via_parent}/' can be re-included.")
+        for s in d.shadowed:
+            lines.append(f"  Your rule {s.describe()} matches this path but has no effect for that reason.")
+        if d.shadowed:
+            lines.append(f"  Fix: exclude the folder's contents instead of the folder, e.g. '{d.via_parent}/*' or '{d.via_parent}/**', then '!' works.")
+    elif d.rule.negative:
+        lines.append(f"{d.path}: NOT ignored. The last matching rule is a '!' rule: {rule}")
+    else:
+        lines.append(f"{d.path}: IGNORED by {rule}")
+    return lines
+
+
+def _try(pattern: str, path: str, ignorecase: bool) -> int:
+    tmp = tempfile.mkdtemp(prefix="exclusa-try-")
+    try:
+        root = os.fsencode(tmp)
+        with open(os.path.join(root, b".gitignore"), "wb") as f:
+            f.write(os.fsencode(pattern) + b"\n")
+        rel = os.fsencode(path).replace(b"\\", b"/").strip(b"/")
+        is_dir = path.endswith("/")
+        full = os.path.join(root, *rel.split(b"/"))
+        os.makedirs(full if is_dir else os.path.dirname(full) or root, exist_ok=True)
+        if not is_dir:
+            open(full, "wb").close()
+        ours = Exclusa(root, ignorecase=ignorecase, info_exclude=False).decide(rel)
+        _out(f"exclusa: {'IGNORED' if ours.ignored else 'not ignored'}")
+        if shutil.which("git"):
+            from .prove import git_ignored
+            subprocess.run(["git", "init", "-q", tmp], check=True, capture_output=True)
+            truth = git_ignored(tmp, [rel], ignorecase)
+            if truth is None:
+                _out("git:     gave up (crashed or took too long)")
+            else:
+                g = rel in truth
+                _out(f"git:     {'IGNORED' if g else 'not ignored'}  ({'same answer' if g == ours.ignored else 'DIFFERENT'})")
+        else:
+            _out("git:     not installed, cannot compare")
+        return 0 if ours.ignored else 1
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(prog="python -m exclusa", description="Which files does .gitignore exclude? Exactly what git says.")
+    ap.add_argument("--root", default=".", help="top of the working tree (default: current folder)")
+    ap.add_argument("--ignorecase", choices=["true", "false"], help="core.ignorecase (default: true on Windows/macOS)")
+    ap.add_argument("--excludes-file", help="core.excludesFile to read as well")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    c = sub.add_parser("check", help="print the rule that ignores each path")
+    c.add_argument("paths", nargs="*")
+    c.add_argument("--stdin", action="store_true", help="read paths from standard input, one per line")
+    c.add_argument("-n", "--non-matching", action="store_true", help="also show paths that are not ignored")
+    ls = sub.add_parser("ls", help="list files git would not ignore")
+    ls.add_argument("folder", nargs="?", default=".")
+    e = sub.add_parser("explain", help="why a path is or is not ignored")
+    e.add_argument("paths", nargs="+")
+    li = sub.add_parser("lint", help="find lines that silently do nothing")
+    li.add_argument("files", nargs="*", default=[".gitignore"])
+    t = sub.add_parser("try", help="test one pattern against one path, next to your git")
+    t.add_argument("pattern")
+    t.add_argument("path")
+    a = ap.parse_args(argv)
+    ic = None if a.ignorecase is None else a.ignorecase == "true"
+
+    try:
+        if a.cmd == "try":
+            return _try(a.pattern, a.path, bool(ic))
+        if a.cmd == "lint":
+            found = 0
+            for name in a.files:
+                try:
+                    with open(name, "rb") as f:
+                        data = f.read()
+                except OSError as exc:
+                    raise Error(f"cannot read {name}: {exc.strerror}") from None
+                for lineno, code, msg in lint_bytes(data, ignorecase=bool(ic)):
+                    found += 1
+                    _out(f"{name}:{lineno}: [{code}] {msg}" if lineno else f"{name}: [{code}] {msg}")
+            if not found:
+                _out("no problems found")
+            return 1 if found else 0
+        ex = Exclusa(a.root, ignorecase=ic, excludes_file=a.excludes_file)
+        if a.cmd == "ls":
+            for p in sorted(ex.walk(a.folder)):
+                _out(p)
+            for w in ex.warnings:
+                print(f"warning: {w}", file=sys.stderr)
+            return 0
+        if a.cmd == "explain":
+            for p in a.paths:
+                for line in _explain(ex.decide(p)):
+                    _out(line)
+            return 0
+        paths = list(a.paths)
+        if a.stdin:
+            paths += [line.rstrip("\r\n") for line in sys.stdin if line.strip()]
+        if not paths:
+            raise Error("no paths given")
+        any_ignored = False
+        for p in paths:
+            d = ex.decide(p)
+            any_ignored |= d.ignored
+            if d.ignored:
+                _out(f"{d.rule.describe()}\t{p}")
+            elif a.non_matching:
+                _out(f"::\t{p}" if d.rule is None else f"{d.rule.describe()}\t{p}")
+        for w in ex.warnings:
+            print(f"warning: {w}", file=sys.stderr)
+        return 0 if any_ignored else 1
+    except Error as exc:
+        print(f"exclusa: error: {exc}", file=sys.stderr)
+        return 128
+    except KeyboardInterrupt:
+        return 130
+    except BrokenPipeError:
+        try:
+            sys.stdout = open(os.devnull, "w")
+        except OSError:
+            pass
+        return 0
