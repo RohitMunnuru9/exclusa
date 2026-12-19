@@ -46,7 +46,8 @@ MUTANTS = [
     ("exclusa/_patterns.py", "    if pat.dir_only and not is_dir:", "    if False:", "folder-only rules skip files"),
     ("exclusa/_patterns.py", "                for j in range(first + (1 if last else 0), n + 1):",
      "                for j in range(first, n + 1):", "a trailing ** needs at least one more folder (one-pass matcher)"),
-    ("exclusa/_wildmatch.py", "                if pathname and t_ch == _SLASH:", "                if False:", "? does not match /"),
+    ("exclusa/_wildmatch.py", "                if pathname and t_ch == _SLASH:", "                if False:",
+     "? does not match /"),
     ("exclusa/_wildmatch.py", "                    match_slash = not pathname", "                    match_slash = True",
      "a single * does not cross /"),
     ("exclusa/_wildmatch.py", "(prev_p < 0 and self.boundary)", "(prev_p < 0)",
@@ -56,9 +57,11 @@ MUTANTS = [
     ("exclusa/_wildmatch.py", "                if p_ch == _CARET:", "                if False:", "[^...] negates like [!...]"),
     # (A mutant that makes ranges exclude their FIRST character is equivalent: git's matcher already
     # tests that character on its own before it reads the "-", so no answer can change. Not listed.)
-    ("exclusa/_wildmatch.py", "                        if prev_ch <= t_ch <= p_ch:", "                        if prev_ch <= t_ch < p_ch:",
+    ("exclusa/_wildmatch.py", "                        if prev_ch <= t_ch <= p_ch:",
+     "                        if prev_ch <= t_ch < p_ch:",
      "ranges include their last character"),
-    ("exclusa/_wildmatch.py", "                    elif t_ch == p_ch:\n                        matched_class = True\n                    prev_ch = p_ch",
+    ("exclusa/_wildmatch.py",
+     "                    elif t_ch == p_ch:\n                        matched_class = True\n                    prev_ch = p_ch",
      "                    elif t_ch == p_ch and P[p + 1 : p + 2] != b\"-\":\n                        matched_class = True\n"
      "                    prev_ch = p_ch", "[z-a] still matches z (the first character is tested on its own)"),
     ("exclusa/_wildmatch.py", "                                return ABORT_ALL  # malformed [:class:]",
@@ -74,7 +77,8 @@ MUTANTS = [
      "            if False:\n                shadowed", "an excluded folder hides everything inside it"),
     ("exclusa/_engine.py", "                lists.insert(0, sub)", "                lists.append(sub)",
      "the deepest .gitignore wins over its parents"),
-    ("exclusa/_engine.py", "            for pat in reversed(pats):", "            for pat in pats:", "the last matching line wins"),
+    ("exclusa/_engine.py", "            for pat in reversed(pats):", "            for pat in pats:",
+     "the last matching line wins"),
     ("exclusa/_engine.py", "        pat = self._last_match(lists + self._global, rel, is_dir, rel)",
      "        pat = self._last_match(self._global + lists, rel, is_dir, rel)", ".gitignore files beat info/exclude"),
     ("exclusa/_engine.py", "                parts.pop()", "                pass", "a/x/../b is the same path as a/b"),
