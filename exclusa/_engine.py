@@ -42,6 +42,24 @@ class Decision:
     warnings: tuple[str, ...] = field(default=())
 
 
+def _show(b: bytes) -> str:
+    """Bytes to text for display and results. File names are bytes and may not be valid UTF-8
+    (possible on Linux, and as a query anywhere); never let that raise."""
+    try:
+        return os.fsdecode(b)
+    except UnicodeDecodeError:
+        return b.decode("utf-8", "backslashreplace")
+
+
+def _disk_path(root: bytes, rel: bytes, *more: bytes) -> bytes | None:
+    """root/rel/more as a file-system path, or None when the name cannot exist on this file
+    system (on Windows, bytes that are not valid UTF-8 cannot be turned into a file name)."""
+    try:
+        return os.path.join(root, *rel.split(b"/"), *more) if rel else os.path.join(root, *more)
+    except (UnicodeError, ValueError):
+        return None
+
+
 def _to_bytes(path) -> bytes:
     if isinstance(path, bytes):
         return path
@@ -67,9 +85,9 @@ class Exclusa:
         try:
             st = os.stat(root_b)
         except OSError as exc:
-            raise Error(f"cannot open the root folder {os.fsdecode(root_b)!r}: {exc.strerror}") from None
+            raise Error(f"cannot open the root folder {_show(root_b)!r}: {exc.strerror}") from None
         if not stat.S_ISDIR(st.st_mode):
-            raise Error(f"the root {os.fsdecode(root_b)!r} is not a folder")
+            raise Error(f"the root {_show(root_b)!r} is not a folder")
         self.root = os.path.abspath(root_b)
         self.ignorecase = (sys.platform in ("win32", "darwin")) if ignorecase is None else bool(ignorecase)
         self.warnings: list[str] = []
@@ -83,7 +101,7 @@ class Exclusa:
             self._global.append(pats)
         if excludes_file is not None:
             ef = _to_bytes(excludes_file)
-            pats, warn = read_pattern_file(ef, source=os.fsdecode(ef), base=b"", follow_symlinks=True)
+            pats, warn = read_pattern_file(ef, source=_show(ef), base=b"", follow_symlinks=True)
             self._note(warn)
             self._global.append(pats)
 
@@ -98,8 +116,11 @@ class Exclusa:
         pats = self._dir_lists.get(d)
         if pats is None:
             rel = d + b"/.gitignore" if d else b".gitignore"
-            full = os.path.join(self.root, *rel.split(b"/"))
-            pats, warn = read_pattern_file(full, source=os.fsdecode(rel), base=d + b"/" if d else b"", follow_symlinks=False)
+            pats, warn = [], None
+            full = _disk_path(self.root, rel)
+            if full is not None:  # None: a name this file system cannot hold, so no file is there
+                base = d + b"/" if d else b""
+                pats, warn = read_pattern_file(full, source=_show(rel), base=base, follow_symlinks=False)
             self._note(warn)
             self._dir_lists[d] = pats
         return pats
@@ -138,7 +159,10 @@ class Exclusa:
             raw = raw.replace(b"\\", b"/")
         trailing = raw.endswith(b"/")
         if os.path.isabs(raw):
-            rel = os.path.relpath(raw, self.root)
+            try:
+                rel = os.path.relpath(raw, self.root)
+            except (UnicodeError, ValueError):
+                raise Error(f"the absolute path {_show(raw)!r} cannot be used on this file system") from None
             raw = rel.replace(b"\\", b"/") if os.sep == "\\" else rel
         parts: list[bytes] = []
         for part in raw.split(b"/"):
@@ -146,7 +170,7 @@ class Exclusa:
                 continue
             if part == b"..":
                 if not parts:
-                    raise Error(f"{os.fsdecode(_to_bytes(path))!r} is outside the root folder")
+                    raise Error(f"{_show(_to_bytes(path))!r} is outside the root folder")
                 parts.pop()
                 continue
             parts.append(part)
@@ -156,8 +180,11 @@ class Exclusa:
 
     def _is_dir_on_disk(self, rel: bytes) -> bool:
         try:
-            st = os.lstat(os.path.join(self.root, *rel.split(b"/")))
-        except OSError:
+            full = _disk_path(self.root, rel)
+            if full is None:
+                return False
+            st = os.lstat(full)
+        except (OSError, UnicodeError, ValueError):  # missing, or a name this file system cannot hold
             return False
         return stat.S_ISDIR(st.st_mode)
 
@@ -168,7 +195,7 @@ class Exclusa:
         rel, trailing = self.normalize(path)
         if is_dir is None:
             is_dir = trailing or self._is_dir_on_disk(rel)
-        shown = os.fsdecode(rel)
+        shown = _show(rel)
         parts = rel.split(b"/")
         root_list = self._dir_list(b"")
         lists: list[list[Pattern]] = [root_list] if root_list else []
@@ -178,15 +205,18 @@ class Exclusa:
         for depth in range(1, len(parts)):
             d = d + b"/" + parts[depth - 1] if d else parts[0]
             if exists:
-                full = os.path.join(full, parts[depth - 1])
-                exists = d in self._dir_lists or os.path.isdir(full)
+                try:
+                    full = os.path.join(full, parts[depth - 1])
+                    exists = d in self._dir_lists or os.path.isdir(full)
+                except (UnicodeError, ValueError):
+                    exists = False
             pat = self._last_match(lists + self._global, d, True, rel)
             if pat is not None and not pat.negative:
                 shadowed = tuple(
                     p for p in self._all_candidates(lists, parts, depth)
                     if p.negative and matches(p, rel, is_dir, self.ignorecase)
                 )
-                return Decision(shown, True, pat, via_parent=os.fsdecode(d), shadowed=shadowed, warnings=tuple(self.warnings))
+                return Decision(shown, True, pat, via_parent=_show(d), shadowed=shadowed, warnings=tuple(self.warnings))
             sub = self._dir_list(d) if exists else None
             if sub:  # empty lists change nothing; skipping them keeps very deep paths fast
                 lists.insert(0, sub)
@@ -200,8 +230,8 @@ class Exclusa:
         # may have put a "!" rule there; look at them too so explain() can mention them.
         for k in range(depth, len(parts)):
             d = b"/".join(parts[:k])
-            full = os.path.join(self.root, *d.split(b"/"), b".gitignore")
-            if os.path.isfile(full):
+            full = _disk_path(self.root, d, b".gitignore")
+            if full is not None and os.path.isfile(full):
                 out.extend(self._dir_list(d))
         return out
 
@@ -230,11 +260,13 @@ class Exclusa:
         stack = [(start, lists_stack)]
         while stack:
             d, lists = stack.pop()
-            full = os.path.join(self.root, *d.split(b"/")) if d else self.root
+            full = _disk_path(self.root, d) if d else self.root
+            if full is None:
+                continue
             try:
                 entries = sorted(os.scandir(full), key=lambda e: e.name)
             except OSError as exc:
-                self._note(f"cannot list {os.fsdecode(d) or '.'}: {exc.strerror}")
+                self._note(f"cannot list {_show(d) or '.'}: {exc.strerror}")
                 continue
             subdirs = []
             for e in entries:
@@ -252,5 +284,5 @@ class Exclusa:
                 if is_dir:
                     subdirs.append((rel, [self._dir_list(rel)] + lists))
                 else:
-                    yield os.fsdecode(rel)
+                    yield _show(rel)
             stack.extend(reversed(subdirs))

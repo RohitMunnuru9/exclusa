@@ -125,7 +125,7 @@ def read_pattern_file(path: str, *, source: str, base: bytes, follow_symlinks: b
     """
     try:
         st = os.stat(path) if follow_symlinks else os.lstat(path)
-    except (FileNotFoundError, NotADirectoryError):
+    except (FileNotFoundError, NotADirectoryError, UnicodeError, ValueError):
         return [], None
     except OSError as exc:
         return [], f"cannot read {source}: {exc.strerror}"
