@@ -15,3 +15,26 @@ jobs:
           python-version: ${{ matrix.python }}
       - run: git --version
       - run: python -m unittest -v
+
+  prove:
+    # exclusa against the git of each operating system, on generated inputs.
+    # Counts are published as annotations on the run, so anyone can read them.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Matrix, case-sensitive
+        shell: bash
+        run: python -m exclusa.prove --matrix --cases 1500 --seed 11 | tee m1.txt && echo "::notice title=matrix cs $(git --version)::$(tail -n 1 m1.txt)"
+      - name: Matrix, core.ignorecase=true
+        shell: bash
+        run: python -m exclusa.prove --matrix --cases 1500 --seed 12 --ignorecase | tee m2.txt && echo "::notice title=matrix ci $(git --version)::$(tail -n 1 m2.txt)"
+      - name: Nested trees and ls against git ls-files
+        shell: bash
+        run: python -m exclusa.prove --cases 400 --seed 13 | tee t1.txt && echo "::notice title=trees $(git --version)::$(tail -n 2 t1.txt | tr '\n' ' ')"
