@@ -86,7 +86,7 @@ def _class_matches(name: bytes, c: int, casefold: bool) -> bool | None:
 
 
 class _Wild:
-    __slots__ = ("p", "t", "pathname", "fold", "memo")
+    __slots__ = ("p", "t", "pathname", "fold", "memo", "star_memo")
 
     def __init__(self, pattern: bytes, text: bytes, pathname: bool, casefold: bool) -> None:
         self.p = pattern
@@ -94,6 +94,68 @@ class _Wild:
         self.pathname = pathname
         self.fold = casefold
         self.memo: dict[int, int] = {}
+        self.star_memo: dict[int, int] = {}
+
+    def star_loop(self, p: int, t: int, match_slash: bool) -> int:
+        """git's `while (1)` loop after a star, with every visited text position remembered.
+
+        The loop at position t either decides, or moves on to t+1 and does exactly what the loop
+        started at t+1 would do. So all positions visited in one run share the final result, and
+        no position is ever scanned twice. (match_slash depends only on p, so (p, t) is the key.)
+        """
+        P, T = self.p, self.t
+        tlen = len(T)
+        stride = tlen + 1
+        memo = self.star_memo
+        nxt = P[p] if p < len(P) else 0
+        literal = not is_glob_special(nxt)
+        want = _lower(nxt) if self.fold else nxt
+        visited = []
+        result = ABORT_ALL
+        while True:
+            known = memo.get(p * stride + t)
+            if known is not None:
+                result = known
+                break
+            visited.append(t)
+            c = T[t] if t < tlen else 0
+            if c == 0:
+                result = ABORT_ALL
+                break
+            t_ch = c
+            if literal:
+                while True:
+                    c = T[t] if t < tlen else 0
+                    if c == 0 or (not match_slash and c == _SLASH):
+                        t_ch = c
+                        break
+                    if self.fold:
+                        c = _lower(c)
+                    t_ch = c
+                    if c == want:
+                        break
+                    t += 1
+                if t_ch != want:
+                    result = ABORT_ALL if match_slash else ABORT_TO_STARSTAR
+                    break
+                if visited[-1] != t:
+                    known = memo.get(p * stride + t)
+                    if known is not None:
+                        result = known
+                        break
+                    visited.append(t)
+            matched = self.dowild(p, t)
+            if matched != NOMATCH:
+                if not match_slash or matched != ABORT_TO_STARSTAR:
+                    result = matched
+                    break
+            elif not match_slash and t_ch == _SLASH:
+                result = ABORT_TO_STARSTAR
+                break
+            t += 1
+        for v in visited:
+            memo[p * stride + v] = result
+        return result
 
     def dowild(self, p: int, t: int) -> int:
         key = p * (len(self.t) + 1) + t
@@ -170,34 +232,7 @@ class _Wild:
                     p += 1
                     continue
 
-                while True:
-                    if t_ch == 0:
-                        break
-                    if not is_glob_special(nxt):
-                        # Skip ahead to the next occurrence of the literal that follows the star.
-                        want = _lower(nxt) if fold else nxt
-                        while True:
-                            c = T[t] if t < tlen else 0
-                            if c == 0 or (not match_slash and c == _SLASH):
-                                t_ch = c
-                                break
-                            if fold:
-                                c = _lower(c)
-                            t_ch = c
-                            if c == want:
-                                break
-                            t += 1
-                        if t_ch != want:
-                            return ABORT_ALL if match_slash else ABORT_TO_STARSTAR
-                    matched = self.dowild(p, t)
-                    if matched != NOMATCH:
-                        if not match_slash or matched != ABORT_TO_STARSTAR:
-                            return matched
-                    elif not match_slash and t_ch == _SLASH:
-                        return ABORT_TO_STARSTAR
-                    t += 1
-                    t_ch = T[t] if t < tlen else 0
-                return ABORT_ALL
+                return self.star_loop(p, t, match_slash)
 
             if p_ch == _LBRACKET:
                 p += 1
@@ -275,8 +310,22 @@ class _Wild:
         return NOMATCH if t < tlen else MATCH
 
 
+def _collapse_doublestar_runs(pattern: bytes) -> bytes:
+    """"**/**/" matches exactly what "**/" matches (zero or more folders, twice, is still zero or
+    more folders), so long runs of it are shortened before matching. Only whole "**/" segments are
+    touched: at the start of the pattern or right after a "/", where git gives "**" its special
+    meaning. The differential prover checks this against git with such runs in the input."""
+    while pattern.startswith(b"**/**/"):
+        pattern = pattern[3:]
+    while b"/**/**/" in pattern:
+        pattern = pattern.replace(b"/**/**/", b"/**/")
+    return pattern
+
+
 def wildmatch(pattern: bytes, text: bytes, *, pathname: bool, casefold: bool = False) -> bool:
     """True when ``text`` matches ``pattern`` the way git's wildmatch() decides it."""
+    if pathname:
+        pattern = _collapse_doublestar_runs(pattern)
     stars = pattern.count(b"*")
     needed = 4 * stars + 200
     old = sys.getrecursionlimit()
