@@ -56,6 +56,8 @@ def simple_length(p: bytes) -> int:
 
 def trim_trailing_spaces(line: bytes) -> bytes:
     """git's trim_trailing_spaces(): drop unescaped trailing spaces (only ' ', never tabs)."""
+    if not line.endswith(b" "):
+        return line
     last_space = -1
     i = 0
     n = len(line)
@@ -157,6 +159,10 @@ def match_basename(pat: Pattern, basename: bytes, casefold: bool) -> bool:
     if pat.ends_with:
         tail = p[1:]
         return len(tail) <= len(basename) and _ncmp(tail, basename[len(basename) - len(tail) :], casefold)
+    # A mismatch before the first wildcard cannot be repaired by a later star.
+    n = pat.literal_len
+    if n and not _ncmp(p[:n], basename[:n], casefold):
+        return False
     return wildmatch(p, basename, pathname=False, casefold=casefold)
 
 

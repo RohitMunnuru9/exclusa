@@ -43,8 +43,8 @@ def _explain(d: Decision) -> list[str]:
         for s in d.shadowed:
             lines.append(f"  Your rule {s.describe()} matches this path but has no effect for that reason.")
         if d.shadowed:
-            lines.append(f"  Fix: exclude the folder's contents instead of the folder, "
-                         f"e.g. '{d.via_parent}/*' or '{d.via_parent}/**', then '!' works.")
+            lines.append(f"  Fix: exclude the folder's contents instead, e.g. '{d.via_parent}/*'. "
+                         "Keep every parent of the exception visible.")
     elif d.rule.negative:
         lines.append(f"{d.path}: NOT ignored. The last matching rule is a '!' rule: {rule}")
     else:
@@ -86,7 +86,7 @@ def _try(pattern: str, path: str, ignorecase: bool) -> int:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="python -m exclusa",
-                                 description="Which files does .gitignore exclude? Exactly what git says.",
+                                 description="Explain Git ignore rules for untracked paths.",
                                  epilog="examples:\n"
                                         "  python -m exclusa explain config/.env.example\n"
                                         "  python -m exclusa try 'foo**/bar' foobar\n"

@@ -106,7 +106,8 @@ def main() -> int:
     for i, (path, old, new, rule) in enumerate(MUTANTS, 1):
         tmp = tempfile.mkdtemp(prefix="exclusa-mutant-")
         try:
-            shutil.copytree(HERE, os.path.join(tmp, "repo"), ignore=shutil.ignore_patterns(".git", "__pycache__"))
+            ignore = shutil.ignore_patterns(".git", "__pycache__", "dist", ".venv", "htmlcov")
+            shutil.copytree(HERE, os.path.join(tmp, "repo"), ignore=ignore)
             repo = os.path.join(tmp, "repo")
             target = os.path.join(repo, path)
             with open(target, encoding="utf-8") as f:

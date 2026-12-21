@@ -146,7 +146,9 @@ class Exclusa:
         is one of its parent folders; heavy patterns then match all parents in one pass."""
         for pats in lists:
             for pat in reversed(pats):
-                if full is not None and not (pat.dir_only and not is_dir):
+                # Basename rules cannot span folders. Avoid building a cache key per
+                # rule on large files containing only names and extensions.
+                if full is not None and not pat.no_dir and not (pat.dir_only and not is_dir):
                     segs = heavy_segments(pat)
                     if segs is not None:
                         key = (id(pat), full)
