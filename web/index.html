@@ -8,12 +8,17 @@
 <meta name="description" content="Follow Git's decision from a rule to a folder to a file. Edit a .gitignore in your browser.">
 <link rel="preload" as="font" href="grotesk.woff2" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="lab.css">
 <link rel="icon" href="mark.svg">
 </head>
 <body>
 <header><div class="wrap bar">
   <a class="logo" href="./"><img src="mark.svg" width="36" height="36" alt="">exclusa</a>
-  <span class="product">.gitignore explorer</span>
+  <div id="modes" aria-label="Workspace">
+    <button data-mode="trace" aria-pressed="true">Trace</button>
+    <button data-mode="repair">Repair</button>
+    <button data-mode="compare">Compare</button>
+  </div>
   <nav><a href="https://github.com/RohitMunnuru9/exclusa"><svg viewBox="0 0 24 24"><path d="M8 20c-5 1-3-3-5-3m14 5v-3q0-2-1-3c4-.5 6-2 6-7q0-2-2-4l-.1-4-4 2q-4-1-8 0L4 1l-.1 4Q2 7 2 9c0 5 2 6.5 6 7q-1 1-1 3v3"/></svg>GitHub</a>
   <a href="exclusa.pyz" download><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download CLI</a></nav>
 </div></header>
@@ -23,7 +28,7 @@
     <div><h1 id="title"></h1><p id="question"></p></div>
     <div class="runtime"><i></i><span id="status" role="status">Starting Python…</span></div>
   </div>
-  <div class="instrument">
+  <div id="workbench" class="instrument">
     <section class="controls">
       <div class="row"><label for="rules"><span class="octo">⌥</span> .gitignore</label>
         <button id="reset" title="Reset rules, paths and case setting">↺ Reset</button></div>
@@ -51,6 +56,28 @@
       <div id="receipt"></div>
     </section>
   </div>
+  <section id="lab" hidden>
+    <div id="labinputs">
+      <div class="row"><label for="leftRules">A · Current rules</label><button id="labreset">↺ Reset</button></div>
+      <textarea id="leftRules" maxlength="4096" spellcheck="false"></textarea>
+      <div id="targets"></div>
+      <div id="alternate">
+        <label for="rightRules">B · Proposed rules</label>
+        <textarea id="rightRules" maxlength="4096" spellcheck="false"></textarea>
+      </div>
+      <div class="row"><label><input type="checkbox" id="labfold"> Ignore case</label>
+      <button id="labpaths">Edit paths ↗</button></div>
+      <button id="solve">Find a repair →</button>
+    </div>
+    <div id="analysis">
+      <div id="outcome" aria-live="polite"></div>
+      <div id="export" hidden>
+        <div id="proof"></div><button id="download">↓ JSON report</button>
+      </div>
+    </div>
+  </section>
+  <div id="next"><button id="toRepair">Repair these rules →</button>
+    <button id="toCompare">Find a counterexample ↗</button></div>
   <footer><a href="https://github.com/RohitMunnuru9/exclusa/blob/main/TESTING.md">Test evidence ↗</a>
     <button id="about">How this works ↗</button><span>CODE OLYMPICS &nbsp;/&nbsp; PRECISION 2026</span></footer>
   <dialog id="editor">
@@ -61,6 +88,8 @@
   </dialog>
   <dialog id="info"><form method="dialog"><button>Close ×</button></form>
     <h2>Under the hood</h2>
+    <p>Repair tries rule changes and literal exceptions. It prefers fewer changes outside your targets, then fewer edited lines and shorter rules. Compare searches the supplied paths and up to 256 generated examples. A match on these inputs cannot establish equivalence on every path.</p>
+    <p>Download a JSON report in either mode. From the matching source checkout, run <code>python -m exclusa.lab exclusa-report.json</code> to recompute it and compare both columns against Git. Reports contain your rules and paths.</p>
     <p>Edit the rules, then select a file to see which line decided its fate. The highlighted route follows the selected path. A stop sign means Git excluded a parent before it could consider the file.</p>
     <p>This is the actual Python package running locally via Pyodide. Your inputs stay in the tab. Git answers for the examples were recorded during the build. Custom inputs run through exclusa alone.</p>
     <p>One root ignore file, 4,096 characters per field. The switch folds ASCII case. For nested rules and independent comparisons, download the CLI and run <code>python exclusa.pyz --help</code> with Python 3.11+.</p>
@@ -69,5 +98,6 @@
 <script src="receipts.js"></script>
 <script src="trace.js"></script>
 <script src="app.js"></script>
+<script src="lab.js"></script>
 </body>
 </html>

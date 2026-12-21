@@ -2,7 +2,7 @@ const $ = id => document.getElementById(id);
 const cases = evidence.examples;
 const stories = [
   ["Parent trap", "The parent trap", "Why does Git hide the example file you explicitly kept?",
-   "Add a star to exclude the contents, leaving the folder open.", "config/*"],
+   "This opens the root folder. Compare to check what happens in nested folders.", "config/*"],
   ["Rule order", "The last word", "Which rule wins when the same log file matches three times?",
    "Remove the duplicate rule so the exception comes last.", "− L3"],
   ["Double star", "One level too deep", "How do you ignore test files at any depth, including the root of src?",
@@ -36,6 +36,7 @@ function choose(index) {
   $("title").textContent = stories[index][1];
   $("question").textContent = stories[index][2];
   [...$("samples").children].forEach((b, j) => b.setAttribute("aria-pressed", j === index));
+  if (window.labMode && window.labMode !== "trace") return openLab(window.labMode, true);
   update();
 }
 stories.forEach(([title], index) => {
@@ -67,6 +68,7 @@ $("apply").onclick = () => {
   $("editor").close();
   selected = 0;
   $("canvas").scrollTop = 0;
+  if (window.labMode !== "trace") return refreshTargets();
   clear("Tracing paths…");
   update();
 };
@@ -173,6 +175,7 @@ function render() {
 }
 matchMedia("(max-width:610px)").addEventListener("change", () => render());
 function fail(message) {
+  if (window.labMode && window.labMode !== "trace") labError(message);
   worker.terminate();
   clearTimeout(watch);
   clearTimeout(timer);
@@ -196,7 +199,11 @@ function start() {
     if (data.ready) {
       ready = true;
       $("status").textContent = "Python running locally";
-      update();
+      if (window.labMode && window.labMode !== "trace") solve();
+      else update();
+    } else if (window.labMode !== "trace") {
+      if (data.error) labError(data.error);
+      else displayReport(data.report);
     } else if (data.error) clear(data.error);
     else show(data.rows);
   };

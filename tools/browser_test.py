@@ -1,6 +1,11 @@
 """Optional Playwright smoke test for a local build or the deployed site."""
 import sys
+import json
+from pathlib import Path
 from playwright.sync_api import sync_playwright
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from exclusa.lab import verify
 
 
 def smoke(browser, url, width):
@@ -60,6 +65,32 @@ def smoke(browser, url, width):
     assert page.locator(".decision").count() == 40
     page.click("#reset")
     settled()
+    page.locator("#samples button").first.click()
+    settled()
+    page.click('[data-mode="compare"]')
+    page.wait_for_selector(".witness")
+    assert page.inner_text(".witness code") == "a/config/a"
+    assert "checked against Git" in page.inner_text("#proof")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("#outcome .link")
+    page.wait_for_selector(".patch")
+    assert "**/config/*" in page.inner_text(".patch")
+    assert page.locator(".target").count() == 5
+    assert "Replay against" in page.inner_text("#proof")
+    with page.expect_download() as saved:
+        page.click("#download")
+    record = json.loads(saved.value.path().read_text(encoding="utf-8"))
+    assert "git version" in verify(record)
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.click("#labreset")
+    page.wait_for_selector("#download")
+    assert "checked against Git" in page.inner_text("#proof")
+    page.click("#outcome .link")
+    settled()
+    assert page.input_value("#rules").startswith("**/config/*")
+    page.click('[data-mode="compare"]')
+    page.fill("#rightRules", page.input_value("#leftRules"))
+    page.wait_for_function("document.querySelector('#outcome').textContent.includes('No difference')")
     assert not errors, errors
     print(width, "passed", url)
     page.close()

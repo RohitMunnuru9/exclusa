@@ -10,11 +10,14 @@ import sys, json
 sys.path.insert(0, "/exclusa.pyz")
 from exclusa.preview import preview
 from exclusa import Error
+from exclusa.lab import analyze
 
 def compare(raw):
     data = json.loads(raw)
     paths = data["paths"]
     try:
+        if "lab" in data:
+            return json.dumps({"report": analyze(data["rules"], paths, fold=data["fold"], **data["lab"])})
         before = preview(data["original"], paths, ignorecase=data["initial"])
         after = preview(data["rules"], paths, ignorecase=data["fold"])
         for old, new in zip(before, after):

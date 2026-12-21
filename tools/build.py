@@ -40,6 +40,7 @@ def receipts(dest):
     """Record Git verdicts only for the bundled examples, before and after each edit."""
     sys.path.insert(0, str(ROOT))
     from exclusa.preview import preview
+    from exclusa.lab import analyze, verify
     from exclusa.prove import _git_env, git_ignored
 
     examples = json.loads((ROOT / "web/examples.json").read_text(encoding="utf-8"))
@@ -60,7 +61,14 @@ def receipts(dest):
                 if answers != [d["ignored"] for d in rows]:
                     raise ValueError(f"Git disagrees with the playground for {text!r}")
                 records.append(dict(rules=text, paths=names, fold=fold, answers=answers, rows=rows))
-    payload = json.dumps(dict(examples=examples, version=version, records=records))
+    verified = []
+    for i, (_, a, paths, edited) in enumerate(examples):
+        goals = records[2*i+1]["answers"]
+        for options in [dict(goals=goals), dict(b=edited or "*.LOG\n*.log")]:
+            report = analyze(a, paths.splitlines(), **options)
+            verify(report)
+            verified.append(report)
+    payload = json.dumps(dict(examples=examples, version=version, records=records, verified=verified))
     (dest / "receipts.js").write_text("const evidence = " + payload + ";\n", encoding="utf-8")
 
 

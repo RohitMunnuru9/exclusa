@@ -94,6 +94,14 @@ How git is asked: never with `-v` (it crashes on deep paths), never with a trail
 
 ## 8. Browser and build
 
+### Repair, comparison and replay
+
+`exclusa/lab.py` takes a root file, a list of hypothetical paths and either a second file or one Boolean goal per path. True means ignored. It evaluates candidate edits with the same engine as Trace. Conflicting targets fail explicitly. For repairs, all surviving alternatives face a common set of probes so one candidate cannot win just by testing fewer paths.
+
+The generator expands star segments, tries short literal names, swaps case and prefixes a folder to challenge anchoring. Probes below an input identified as a file are excluded. The search is finite. A single difference disproves equivalence, but no finite sample can establish general equivalence. The displayed witness is the first changed path sorted by UTF-8 length and then name.
+
+On each Pages build, `tools/build.py` replays the five repair and five comparison examples with Git. Only an exact match to a recorded analysis gets its Git badge. For custom reports, `python -m exclusa replay exclusa-report.json` recomputes the core fields and checks the two columns with independent Git queries. It checks the result, not the identity of the person who generated the file.
+
 The path trace groups files around the selected folder. If an ancestor blocks a query, that ancestor becomes the focus. Dotted paths represent files below a blocked parent. Solid lines show direct decisions. The replay describes the selected result in three steps. It visualizes the decision and its evidence, not the internal timing of Git. Example rows appear from the build record while Python starts, then the worker recomputes them. Custom inputs require the worker.
 
 The browser assets include original vector artwork and two self-hosted fonts from Fontsource. See [Space Grotesk](web/grotesk-LICENSE.txt) and [IBM Plex Mono](web/plex-LICENSE.txt) for the font licenses.

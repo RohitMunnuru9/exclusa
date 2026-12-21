@@ -18,7 +18,7 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
-      - run: python -m unittest tests.test_preview
+      - run: python -m unittest tests.test_preview tests.test_lab
       - run: python tools/build.py --web
       - uses: actions/upload-pages-artifact@v3
         with:

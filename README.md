@@ -1,10 +1,28 @@
 # exclusa
 
-**Which rule hid my file?** A Python library, CLI and interactive playground for Git ignore rules.
+**Fix a Git ignore rule without losing sight of what else changes.** Trace a hidden file, generate a repair from the outcomes you want, then challenge it with paths you didn't think to test.
 
 [Code Olympics Winter 2026](https://codeolympics.com/winter-2026/brief/) · **Precision**
 
 [**Open the playground ↗**](https://rohitmunnuru9.github.io/exclusa/) &nbsp; · &nbsp; [Download the Python CLI](https://rohitmunnuru9.github.io/exclusa/exclusa.pyz) &nbsp; · &nbsp; [Test evidence](TESTING.md) &nbsp; · &nbsp; [Inside the matcher](EXPLAIN.md) &nbsp; · &nbsp; [CI runs](https://github.com/RohitMunnuru9/exclusa/actions/workflows/ci.yml)
+
+[![Compare finds a nested file exposed by the one-character change](comparison.png)](https://rohitmunnuru9.github.io/exclusa/#compare)
+
+## A fix that passes four examples can still expose a fifth file
+
+1. Open [Compare](https://rohitmunnuru9.github.io/exclusa/#compare). The proposed edit changes `config/` to `config/*`. It lets the sample file through. It also makes **`a/config/a`** visible. The original rule matched directories named `config` anywhere. Adding the star anchored the pattern to the root ignore file.
+2. Select **Preserve A for this path**. The counterexample becomes a fifth requirement. Repair tests candidate patches and proposes `**/config/*` while retaining the exception. Check the diff and the list of other paths that change.
+3. Choose **JSON report**. Save the [CLI archive](https://rohitmunnuru9.github.io/exclusa/exclusa.pyz) beside the report and run the following with Python 3.11+ and Git 2.52+.
+
+```sh
+python exclusa.pyz replay exclusa-report.json
+```
+
+The CLI recomputes the analysis, then asks Git about every path under **both** rule sets in a temporary repository. The report includes your rules, paths, requested outcomes, patch, and verdicts. Review it before sharing. The browser runs locally. The build checks both sides of ten preset analyses against Git. Custom inputs are labeled separately until you replay them yourself.
+
+**Search limits.** Compare tries the supplied paths and up to 256 generated probes derived from rule text and short names. It returns the shortest observed difference by UTF-8 byte length. No difference in that sample is not proof of equivalence. Repair tests selected local rewrites and exact-path exceptions. Among candidates meeting all targets, it prefers fewer changes on other probes, then fewer changed lines, then shorter text. It can miss a valid or smaller patch. It never writes to your project.
+
+## Trace the original mistake
 
 [![Live path trace showing Git stopping at config/ before an exception can apply](playground.png)](https://rohitmunnuru9.github.io/exclusa/)
 
@@ -64,7 +82,7 @@ Separately, the [historical ledger](TESTING.md) records **24,017,304 decisions**
 | Official GitHub templates (github/gitignore, CC0) | 314 templates, 34,030 paths | 0 differences from git version 2.55.0.windows.2 |
 | Recorded random .gitignore files | 1,200 files, 667,200 decisions | 0 differences from git version 2.55.0.windows.2 |
 | Dead '!' rules found by lint in GitHub's Prestashop template | 18 | each confirmed by git |
-| Unit tests (python -m unittest) | 111 | one command |
+| Unit tests (python -m unittest) | 123 | one command |
 
 **Would the tests catch a broken implementation?** [Mutation testing](tools/mutate.py) deliberately changes one behavior at a time. The first run caught 27 of 32 mutations. After investigating the misses, adding regression cases and replacing one equivalent mutation, the suite caught all 32. This measures sensitivity to those specific edits. Branch coverage is reported separately by the CI evidence job.
 
@@ -79,6 +97,7 @@ Separately, the [historical ledger](TESTING.md) records **24,017,304 decisions**
 | Unexpected failures | Missing Git answers, linked directories, paths outside a root, empty proof runs | [Boundaries](tests/test_boundaries.py) |
 | Optimized matching | Compare the one-pass matcher with separate matches on every parent | [Self-check](tests/test_selfcheck.py) |
 | Browser and build | Rule edits, UTF-8, folder hints, isolated CLI archive | [Preview](tests/test_preview.py) |
+| Repair and comparison | Conflicting targets, literal wildcard filenames, seeded decisions, modified reports, live Git replay | [Lab](tests/test_lab.py) |
 
 ## Use it in a project
 
@@ -118,7 +137,7 @@ print(preview("*.log\n!important.log", ["debug.log", "important.log"]))
 
 - Answers concern **untracked paths**, like `git check-ignore --no-index`. Tracked files, sparse checkout, attributes, pathspec magic and automatic Git configuration discovery are outside the model. Ignore rules alone cannot protect stored secrets.
 - Targets modern Git semantics. Git before 2.52 differs on some double stars. macOS Unicode precomposition and Git for Windows path-length restrictions are not emulated. Directory traversal through links and walking Git metadata are intentionally restricted.
-- The playground handles one root file and up to 40 relative paths, with a 4,096-character limit per field. It runs exclusa locally. Use the CLI for independent verification against Git.
+- The playground handles one root file and up to 40 relative paths, with a 4,096-character limit per field. Repair and Compare use clean relative paths of at most 512 characters each. Their targets and generated probes are hypothetical. Use the CLI for independent verification against Git.
 
 ## AI use and provenance
 
