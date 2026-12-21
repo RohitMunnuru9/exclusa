@@ -103,6 +103,10 @@ class LineReading(TreeCase):
 
     def test_trailing_tab_is_kept(self):
         self.check(b"foo\t\n", {"foo": False})
+        # Exercise the trimming loop as well as the no-space fast path.
+        ex = self.ex(b"foo\t  \n")
+        self.assertFalse(ex.is_ignored("foo", is_dir=False))
+        self.assertTrue(ex.is_ignored("foo\t", is_dir=False))
 
     def test_indented_hash_is_a_pattern(self):
         self.check(b" #x\n", {" #x": True})

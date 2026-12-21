@@ -30,7 +30,8 @@ def build(dest):
     with zipfile.ZipFile(target, "w") as archive:
         archive.writestr(entry("__main__.py"), "from exclusa.cli import main\nraise SystemExit(main())\n")
         for path in sorted((ROOT / "exclusa").glob("*.py")):
-            archive.writestr(entry("exclusa/" + path.name), path.read_bytes())
+            source = path.read_bytes().replace(b"\r\n", b"\n")
+            archive.writestr(entry("exclusa/" + path.name), source)
     print("SHA256", hashlib.sha256(target.read_bytes()).hexdigest(), target)
     return target
 

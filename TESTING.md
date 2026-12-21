@@ -99,6 +99,8 @@ Symbolic links, submodules and names that differ only in case (which a Windows f
 
 ## Mutation testing: would the tests notice a broken rule?
 
+During the final review, a fast path for lines without a trailing space let mutant 6 survive again. The existing tab-only case bypassed the trimming loop. The regression now also checks a tab followed by two spaces. Git keeps the tab and trims the spaces. Reproduce the entire set with the command below.
+
 `python tools/mutate.py` makes 32 mutants. Each is one small edit to the real source that removes or bends exactly one rule of git's behaviour: the BOM, CR and NUL rules, comment lines, trailing spaces versus tabs, `!`, trailing `/`, anchoring, the 100 MiB limit, ASCII-only case folding, `?` and `*` not crossing `/`, the `**` boundary rule, `**/` matching zero folders, `[^...]`, range ends, `[z-a]`, unknown classes, brackets never matching `/`, the ignorecase bracket quirk, the length pre-check, the parent-folder rule, deepest-file precedence, last-line-wins, `.gitignore` over `info/exclude`, `..` in paths, `ls` with `!`, lint's dead-negation check, and the one-pass `**` matcher. Each mutant runs against a copy of the repository; the working tree is never touched.
 
 | Run | Killed | Survived |
