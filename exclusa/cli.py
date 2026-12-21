@@ -110,11 +110,18 @@ def main(argv=None) -> int:
     t = sub.add_parser("try", help="test one pattern against one path, next to your git")
     t.add_argument("pattern")
     t.add_argument("path")
+    replay = sub.add_parser("replay", help="recompute a playground report and check both sides with Git")
+    replay.add_argument("report")
     a = ap.parse_args(argv)
     ic = None if a.ignorecase is None else a.ignorecase == "true"
     ic_effective = (sys.platform in ("win32", "darwin")) if ic is None else ic  # the same default as Exclusa
 
     try:
+        if a.cmd == "replay":
+            from pathlib import Path
+            from .lab import replay
+            _out(replay(Path(a.report)))
+            return 0
         if a.cmd == "try":
             return _try(a.pattern, a.path, ic_effective)
         if a.cmd == "lint":
