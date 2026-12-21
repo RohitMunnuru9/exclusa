@@ -16,10 +16,11 @@ Git's rules for one line (add_patterns_from_buffer, trim_trailing_spaces, parse_
 from __future__ import annotations
 
 import os
+import re
 import stat
 from dataclasses import dataclass
 
-from ._wildmatch import is_glob_special, wildmatch
+from ._wildmatch import wildmatch
 
 #: git ignores pattern files of this size or larger (dir.c: PATTERN_MAX_FILE_SIZE).
 MAX_FILE_SIZE = 100 * 1024 * 1024
@@ -46,12 +47,15 @@ class Pattern:
         return f"{self.source}:{self.lineno}:{self.line.decode('utf-8', 'backslashreplace')}"
 
 
+# A single fixed byte class scans long literal prefixes in C. User rules
+# are never compiled into regexes, and matching still uses wildmatch.
+_SPECIAL = re.compile(rb"[*?\[\\]")
+
+
 def simple_length(p: bytes) -> int:
     """Length of the leading part of ``p`` that holds no glob-special byte."""
-    for i, c in enumerate(p):
-        if is_glob_special(c):
-            return i
-    return len(p)
+    first = _SPECIAL.search(p)
+    return first.start() if first else len(p)
 
 
 def trim_trailing_spaces(line: bytes) -> bytes:

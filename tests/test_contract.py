@@ -12,6 +12,14 @@ from exclusa import cli, prove, wildmatch
 
 
 class Contracts(unittest.TestCase):
+    def test_literal_prefix_scanner(self):
+        from exclusa._patterns import simple_length
+        from exclusa._wildmatch import is_glob_special
+
+        for value in range(256):
+            pattern = b"literal" + bytes([value]) + b"x"
+            self.assertEqual(simple_length(pattern), 7 if is_glob_special(value) else 9)
+
     def test_character_classes(self):
         fixtures = {
             "alnum": ("z0", "_"), "alpha": ("aZ", "0"), "blank": (" \t", "\n"),

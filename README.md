@@ -60,7 +60,7 @@ Separately, the [historical ledger](TESTING.md) records **24,017,304 decisions**
 | Official GitHub templates (github/gitignore, CC0) | 314 templates, 34,030 paths | 0 differences from git version 2.55.0.windows.2 |
 | Recorded random .gitignore files | 1,200 files, 667,200 decisions | 0 differences from git version 2.55.0.windows.2 |
 | Dead '!' rules found by lint in GitHub's Prestashop template | 18 | each confirmed by git |
-| Unit tests (python -m unittest) | 110 | one command |
+| Unit tests (python -m unittest) | 111 | one command |
 
 **Would the tests catch a broken implementation?** [Mutation testing](tools/mutate.py) deliberately changes one behavior at a time. The first run caught 27 of 32 mutations. After investigating the misses, adding regression cases and replacing one equivalent mutation, the suite caught all 32. This measures sensitivity to those specific edits. Branch coverage is reported separately by the CI evidence job.
 
