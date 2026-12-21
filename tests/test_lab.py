@@ -24,6 +24,8 @@ class Lab(unittest.TestCase):
 
     def test_repair_preserves_nested_config(self):
         report = analyze(A, PATHS, goals=GOALS)
+        self.assertEqual(report["rounds"][0]["witness"], "a/config/a")
+        self.assertTrue(report["rounds"][0]["refined"])
         self.assertEqual(report["rulesB"], "**/config/*\n!config/.env.example")
         self.assertEqual([r["path"] for r in report["changed"]], PATHS[:1])
 

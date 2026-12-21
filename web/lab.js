@@ -91,6 +91,19 @@ function displayReport(data) {
   }
   out.append(head);
   if (repair) {
+    const challenge = el("section", "", "challenge");
+    challenge.append(el("h3","Self-challenge · " + data.rounds.length +
+      (data.rounds.length === 1 ? " counterexample" : " counterexamples")));
+    for (const step of data.rounds) {
+      const row = el("div", "");
+      row.append(el("code",step.witness), el("small", verdict(step.original)+" → "+verdict(!step.original)),
+        el("b",step.refined ? "Repaired ✓" : "Unresolved"));
+      const detail = el("details","");
+      detail.append(el("summary","Inspect candidate"),el("pre",step.candidate));
+      challenge.append(row,detail);
+    }
+    if (!data.rounds.length) challenge.append(el("p","No unexpected changes found in the tested sample."));
+    out.append(challenge);
     out.append(el("h3", data.diff.length ? "Suggested edit · " + data.candidates + " candidates tested" : "Already satisfies every target"));
     const patch = el("div","","patch");
     for (const line of data.diff.slice(3)) {

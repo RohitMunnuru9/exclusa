@@ -1,4 +1,9 @@
 [hidden]{display:none!important}
+.challenge{border-left:3px solid var(--signal);padding:14px 18px;margin-bottom:20px;background:#212124}
+.challenge div{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.challenge code,.challenge pre{overflow-wrap:anywhere;white-space:pre-wrap}
+.challenge b{color:var(--mint);font-size:14px;margin-left:auto}
+.challenge summary{cursor:pointer;color:#ffac83;font:12px var(--mono);margin-top:9px}
 #modes,#next,#export,.metrics,.target,.ledger div{display:flex;align-items:center}
 #modes{gap:3px;margin-left:36px;border-radius:9px;border:1px solid #37383c;padding:3px;background:#0b0c0d}
 #modes button{color:#b8b9bd;padding:7px 18px;border-radius:6px}

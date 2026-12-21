@@ -91,6 +91,7 @@ def analyze(a, paths, *, b=None, goals=None, fold=False):
         raise Error("Use up to 4,096 characters per rule set without NUL bytes.")
     before = preview(a, paths, ignorecase=fold)
     attempts = 0
+    rounds = []
     if goals is not None:
         if len(goals) != len(paths) or any(type(g) is not bool for g in goals):
             raise Error("Choose one target for each path.")
@@ -106,16 +107,49 @@ def analyze(a, paths, *, b=None, goals=None, fold=False):
         if not valid:
             raise Error("No tested edit satisfies every target. Check conflicting paths or simplify the rules.")
         probes = _probes(a, "\n".join(valid), paths)
-        original = preview(a, probes, ignorecase=fold)
+        def decisions(text, names):
+            return [row["ignored"] for row in preview(text, names, ignorecase=fold)]
 
         def cost(text):
-            trial = preview(text, probes, ignorecase=fold)
-            spill = sum(x["ignored"] != y["ignored"] and x["path"] not in paths
-                        for x, y in zip(original, trial, strict=True))
-            edits = sum(line[0] in "+-" for line in difflib.ndiff(a.split("\n"), text.split("\n")))
-            return spill, edits, len(text)
+            diff = difflib.unified_diff(a.split("\n"), text.split("\n"))
+            return sum(line.startswith(("+", "-")) for line in diff), len(text)
 
-        b = a if a in valid else min(valid, key=cost)
+        original = decisions(a, probes)
+        remaining = sorted(valid, key=cost)
+        b = remaining[0]
+        for _ in range(6):
+            trial = decisions(b, probes)
+            leaks = [p for p, x, y in zip(probes, original, trial) if x != y and p not in paths]
+            if not leaks:
+                break
+            witness = leaks[0]
+            # Shrink by deleting one character at a time, retaining the discrepancy.
+            budget = 64
+            while budget:
+                for i in range(len(witness)):
+                    budget -= 1
+                    p = witness[:i] + witness[i+1:]
+                    if (p and p not in paths and not p.endswith("/") and
+                            all(c.lower() not in ("", ".", "..", ".git") for c in p.split("/")) and
+                            not any(p.startswith(f + "/") for f in paths) and
+                            decisions(a, [p]) != decisions(b, [p])):
+                        witness = p
+                        break
+                    if not budget:
+                        break
+                else:
+                    break
+            wanted = decisions(a, [witness])
+            # Prior witnesses remain constraints because we only filter survivors.
+            survivors = [t for t in remaining if decisions(t, [witness]) == wanted]
+            def spill(t):
+                return sum(x != y and p not in paths for p, x, y in zip(probes, original, decisions(t, probes)))
+            next_best = min(survivors, key=spill, default=None)
+            accepted = next_best is not None and spill(next_best) <= len(leaks)
+            rounds.append(dict(candidate=b, witness=witness, original=wanted[0], refined=accepted))
+            if not accepted:
+                break
+            remaining, b = survivors, next_best
     else:
         probes = _probes(a, b, paths)
     left, right = [preview(text, probes, ignorecase=fold) for text in (a, b)]
@@ -124,7 +158,7 @@ def analyze(a, paths, *, b=None, goals=None, fold=False):
     changed = [r for r in checks if r["before"] != r["after"]]
     diff = list(difflib.unified_diff(a.split("\n"), b.split("\n"), "before", "after", lineterm=""))
     return dict(format="exclusa-1", rulesA=a, rulesB=b, paths=paths, goals=goals, ignorecase=fold,
-                checks=checks, changed=changed, diff=diff, candidates=attempts,
+                checks=checks, changed=changed, diff=diff, candidates=attempts, rounds=rounds,
                 scope="Root rules only. True means ignored. Shortest by UTF-8 byte length among tested paths.")
 
 
@@ -151,6 +185,13 @@ def verify(report):
             raise Error("Target decisions differ from the report.")
     with tempfile.TemporaryDirectory() as root:
         subprocess.run(["git", "init", "-q"], cwd=root, env=_git_env(root), check=True, timeout=15)
+        for step in report["rounds"]:
+            name = step["witness"].encode()
+            for text, expected in [(report["rulesA"], step["original"]), (step["candidate"], not step["original"])]:
+                Path(root, ".gitignore").write_bytes(text.encode())
+                result = git_ignored(root, [name], report["ignorecase"])
+                if result is None or (name in result) != expected:
+                    raise Error("Git could not confirm the counterexample.")
         for key, column in [("rulesA", "before"), ("rulesB", "after")]:
             Path(root, ".gitignore").write_bytes(report[key].encode())
             truth = git_ignored(root, names, report["ignorecase"])

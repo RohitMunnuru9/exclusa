@@ -8,6 +8,12 @@
 
 [![Compare finds a nested file exposed by the one-character change](comparison.png)](https://rohitmunnuru9.github.io/exclusa/#compare)
 
+## [Watch a repair challenge itself](https://rohitmunnuru9.github.io/exclusa/#repair)
+
+The first patch passes all four requested outcomes. Then exclusa discovers that `a/config/a` would become visible. It rejects that candidate, keeps the counterexample as a constraint and finds a second patch that preserves the nested folder. Expand **Inspect candidate** to see the rejected rules.
+
+Repair starts with a low-edit candidate and searches for changes outside your targets. Each round tries up to 64 single-character deletions to shrink a witness. It retains earlier constraints and accepts a replacement only if it satisfies the new constraint without increasing the count of unexpected changes on the shared sample. It stops after six rounds, on a clean sample or when no suitable alternative remains. Unresolved changes stay visible. JSON replay checks the witnesses and the final comparison against Git.
+
 ## A fix that passes four examples can still expose a fifth file
 
 1. Open [Compare](https://rohitmunnuru9.github.io/exclusa/#compare). The proposed edit changes `config/` to `config/*`. It lets the sample file through. It also makes **`a/config/a`** visible. The original rule matched directories named `config` anywhere. Adding the star anchored the pattern to the root ignore file.
@@ -20,7 +26,7 @@ python exclusa.pyz replay exclusa-report.json
 
 The CLI recomputes the analysis, then asks Git about every path under **both** rule sets in a temporary repository. The report includes your rules, paths, requested outcomes, patch, and verdicts. Review it before sharing. The browser runs locally. The build checks both sides of ten preset analyses against Git. Custom inputs are labeled separately until you replay them yourself.
 
-**Search limits.** Compare tries the supplied paths and up to 256 generated probes derived from rule text and short names. It returns the shortest observed difference by UTF-8 byte length. No difference in that sample is not proof of equivalence. Repair tests selected local rewrites and exact-path exceptions. Among candidates meeting all targets, it prefers fewer changes on other probes, then fewer changed lines, then shorter text. It can miss a valid or smaller patch. It never writes to your project.
+**Search limits.** Compare tries the supplied paths and up to 256 generated probes derived from rule text and short names. It returns the shortest observed difference by UTF-8 byte length. Agreement on that sample cannot establish equivalence. Repair tests selected local rewrites and exact-path exceptions. It can miss a valid or smaller patch. It never writes to your project.
 
 ## Trace the original mistake
 
