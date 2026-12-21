@@ -1,0 +1,8 @@
+[
+  ["Excluded parent", "config/\n!config/.env.example",
+   "config/.env.example\nconfig/.env\nconfig/local.json\nREADME.md", "config/*\n!config/.env.example"],
+  ["Last rule wins", "*.log\n!important.log\n*.log", "important.log\ntrace.log\nnotes.txt", "*.log\n!important.log"],
+  ["Double star", "src/*/test.py", "src/test.py\nsrc/unit/test.py\nsrc/a/b/test.py\napp/test.py", "src/**/test.py"],
+  ["UTF-8 bytes", "caf?", "café\ncafe\ncafè\ncaffè", "caf??"],
+  ["Case folding", "*.LOG", "debug.log\ndebug.LOG\nnotes.md", null]
+]

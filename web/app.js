@@ -1,12 +1,6 @@
 const $ = id => document.getElementById(id);
-const cases = [
-  ["Excluded parent", "config/\n!config/.env.example",
-   "config/.env.example\nconfig/.env\nconfig/local.json\nREADME.md", "config/*\n!config/.env.example"],
-  ["Last rule wins", "*.log\n!important.log\n*.log", "important.log\ntrace.log\nnotes.txt", "*.log\n!important.log"],
-  ["Double star", "src/*/test.py", "src/test.py\nsrc/unit/test.py\nsrc/a/b/test.py\napp/test.py", "src/**/test.py"],
-  ["UTF-8 bytes", "caf?", "café\ncafe\ncafè\ncaffè", "caf??"],
-  ["Case folding", "*.LOG", "debug.log\ndebug.LOG\nnotes.md", "*.log"]
-];
+const cases = evidence.examples;
+
 let current = 0, selected = 0, ready = false, worker, timer, watch, id = 0;
 function el(tag, text, cls) {
   const item = document.createElement(tag);
@@ -30,12 +24,13 @@ cases.forEach(([title], index) => {
 });
 $("reset").onclick = () => choose(current);
 $("fix").onclick = () => {
-  if (current === 4) $("fold").checked = true;
+  if (cases[current][3] === null) $("fold").checked = true;
   else $("rules").value = cases[current][3];
   update();
 };
 for (const name of ["rules", "paths", "fold"]) $(name).oninput = update;
 function clear(message) {
+  $("receipt").textContent = "";
   $("output").replaceChildren();
   $("summary").textContent = "";
   $("detail").textContent = message;
@@ -55,6 +50,13 @@ function update() {
   }, 120);
 }
 function show(rows) {
+  const reference = evidence.records.find(item =>
+    item.rules === $("rules").value && item.fold === $("fold").checked &&
+    item.paths.length === rows.length && rows.every((row, i) => row.path === item.paths[i]));
+  const same = reference && rows.every((row, i) => row.ignored === reference.answers[i]);
+  $("receipt").textContent = reference
+    ? (same ? "✓ All paths agree with " : "Mismatch with ") + evidence.version + " · recorded at build time"
+    : "Custom input · exclusa only. Compare with Git using the CLI.";
   $("output").replaceChildren();
   selected = Math.min(selected, rows.length - 1);
   const changes = rows.filter(row => row.changed).length;
@@ -97,9 +99,14 @@ function start() {
   worker.onerror = () => fail("Unable to start Python.");
   worker.onmessage = ({data}) => {
     if (data.failed) return fail("Unable to load Python.");
-    if (!data.ready && data.id !== id) return;
     clearTimeout(watch);
     watch = null;
+    if (!data.ready && data.id !== id) {
+      if ($("detail").textContent === "Checking…") {
+        watch = setTimeout(() => fail("Time limit reached. Shorten the input and reload."), 5000);
+      }
+      return;
+    }
     if (data.ready) {
       ready = true;
       $("status").textContent = "● Python running locally";

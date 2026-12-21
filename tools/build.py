@@ -3,9 +3,13 @@ import argparse
 import base64
 import hashlib
 import io
+import json
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tarfile
+import tempfile
 import urllib.request
 import zipfile
 
@@ -14,19 +18,53 @@ RUNTIME = "https://registry.npmjs.org/pyodide/-/pyodide-0.27.7.tgz"
 INTEGRITY = "RUSVJlhQdfWfgO9hVHCiXoG+nVZQRS5D9FzgpLJ/VcgGBLSAKoPL8kTiOikxbHQm1kRISeWUBdulEgO26qpSRA=="
 
 
+def entry(name):
+    info = zipfile.ZipInfo(name)
+    info.create_system = 3  # same ZIP metadata on Windows, Linux and macOS
+    return info
+
+
 def build(dest):
     dest.mkdir(parents=True, exist_ok=True)
     target = dest / "exclusa.pyz"
     with zipfile.ZipFile(target, "w") as archive:
-        archive.writestr(zipfile.ZipInfo("__main__.py"), "from exclusa.cli import main\nraise SystemExit(main())\n")
+        archive.writestr(entry("__main__.py"), "from exclusa.cli import main\nraise SystemExit(main())\n")
         for path in sorted((ROOT / "exclusa").glob("*.py")):
-            archive.writestr(zipfile.ZipInfo("exclusa/" + path.name), path.read_bytes())
+            archive.writestr(entry("exclusa/" + path.name), path.read_bytes())
     print("SHA256", hashlib.sha256(target.read_bytes()).hexdigest(), target)
     return target
 
 
+def receipts(dest):
+    """Record Git verdicts only for the bundled examples, before and after each edit."""
+    sys.path.insert(0, str(ROOT))
+    from exclusa.preview import preview
+    from exclusa.prove import _git_env, git_ignored
+
+    examples = json.loads((ROOT / "web/examples.json").read_text(encoding="utf-8"))
+    version = subprocess.check_output(["git", "--version"], text=True).strip()
+    records = []
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run(["git", "init", "-q"], cwd=tmp, env=_git_env(tmp), check=True)
+        for _, rules, paths, edited in examples:
+            names = paths.splitlines()
+            raw = [name.encode() for name in names]
+            for text, fold in [(rules, False), (edited or rules, edited is None)]:
+                Path(tmp, ".gitignore").write_bytes(text.encode() + b"\n")
+                truth = git_ignored(tmp, raw, fold)
+                if truth is None:
+                    raise RuntimeError("Git could not verify the playground")
+                answers = [name in truth for name in raw]
+                if answers != [d["ignored"] for d in preview(text, names, ignorecase=fold)]:
+                    raise ValueError(f"Git disagrees with the playground for {text!r}")
+                records.append(dict(rules=text, paths=names, fold=fold, answers=answers))
+    payload = json.dumps(dict(examples=examples, version=version, records=records))
+    (dest / "receipts.js").write_text("const evidence = " + payload + ";\n", encoding="utf-8")
+
+
 def browser(dest):
     shutil.copytree(ROOT / "web", dest, dirs_exist_ok=True)
+    receipts(dest)
     with urllib.request.urlopen(RUNTIME, timeout=90) as response:
         data = response.read()
     if hashlib.sha512(data).digest() != base64.b64decode(INTEGRITY):

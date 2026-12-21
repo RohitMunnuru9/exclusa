@@ -46,6 +46,7 @@ input{accent-color:#add991}
 #detail{overflow-wrap:anywhere;font-size:15px}
 #detail strong{font: bold 15px var(--mono);white-space:pre-wrap}
 #detail p{margin:8px 0}
+#receipt{font-size:13px;color:var(--green);margin-top:16px}
 footer,details{font-size:14px;margin:18px 0;color:#475c50}
 details{max-width:700px;margin-bottom:50px}
 @media(max-width:760px){

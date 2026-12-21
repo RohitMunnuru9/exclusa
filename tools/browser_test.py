@@ -21,10 +21,12 @@ def smoke(browser, url, width):
         page.click("#fix")
         page.wait_for_selector(".decision")
         assert "0 changed" not in page.locator("#summary").inner_text()
+        assert "All paths agree" in page.locator("#receipt").inner_text()
     page.fill("#rules", "*.tmp")
     page.fill("#paths", "one.tmp\ntwo.md")
     page.wait_for_selector(".decision:nth-child(2) .kept")
     assert page.locator(".ignored").count() == 1
+    assert "Custom input" in page.locator("#receipt").inner_text()
     page.fill("#paths", "../bad")
     page.wait_for_function("document.querySelector('#detail').textContent.includes('relative paths')")
     page.fill("#paths", "")
