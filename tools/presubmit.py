@@ -6,7 +6,7 @@
 * no placeholder text is left (TODO, VIDEO_ID, "coming soon", ...);
 * no secrets (keys, tokens, private keys) and no junk files are committed;
 * no source line is longer than 130 characters (packed lines count against you);
-* every README results number is what verify.py prints (verify.py --check);
+* the README fixture table and ledger totals agree with verify.py (verify.py --check);
 * with --fresh-clone: clone the public repository into a temporary folder and run the test command there.
 """
 

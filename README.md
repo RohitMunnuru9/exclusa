@@ -1,149 +1,121 @@
 # exclusa
 
-**Discipline: Precision** · Code Olympics Winter 2026
+**Which rule hid my file?** A Python library, CLI and interactive playground for Git ignore rules.
 
-**Which files does `.gitignore` exclude? exclusa gives exactly the answer git gives, proves it against git itself, explains *why*, and never hangs, not even on patterns that freeze git.**
+[Code Olympics Winter 2026](https://codeolympics.com/winter-2026/brief/) · **Precision**
 
-Pure Python standard library. Nothing to install. Python 3.11+ (on macOS and Linux, type `python3` where this page says `python`).
+[**Open the playground ↗**](https://rohitmunnuru9.github.io/exclusa/) &nbsp; · &nbsp; [Download the Python CLI](https://rohitmunnuru9.github.io/exclusa/exclusa.pyz) &nbsp; · &nbsp; [Test evidence](TESTING.md) &nbsp; · &nbsp; [Inside the matcher](EXPLAIN.md) &nbsp; · &nbsp; [CI runs](https://github.com/RohitMunnuru9/exclusa/actions/workflows/ci.yml)
 
-## Judge it in 3 minutes
+## One character changes the answer
 
-```bash
-git clone https://github.com/RohitMunnuru9/exclusa && cd exclusa
-python -m unittest                 # all tests, one command (about 1-2 minutes)
-python verify.py                   # recomputes every number in the table below
-python -m exclusa.prove            # fresh random repositories checked against the git on YOUR machine
-```
-
-Then attack it yourself. `try` shows exclusa's answer next to your own git's:
-
-```bash
-python -m exclusa try 'foo**/bar' foobar
-python -m exclusa try '[z-a]' z
-python -m exclusa try 'config/' config/.env.example
-```
-
-## The problem
-
-Every developer has written a `.gitignore` rule that did not do what they thought. And every tool that has to honour `.gitignore` without running git (backup and sync tools, file watchers, packagers, search tools, AI coding agents that pack a repository into a prompt) has to re-implement git's rules. When they get it wrong, secrets like `.env` end up in uploads, packages and prompts, or wanted files silently vanish.
-
-The rules are subtle, and the popular libraries get them wrong. On 17 December 2026 their open issues included a pattern that crashes one (`gitignore_parser` #84: a line that is just `**`), escapes and character classes that do not match git (#89), and a `**` chain that freezes the other with catastrophic backtracking (`pathspec` #131).
-
-Git itself does not help you understand a decision:
+You want to share an example configuration and keep the real credentials out of Git. This looks reasonable.
 
 ```gitignore
 config/
 !config/.env.example
 ```
 
-Most people expect `config/.env.example` to be kept. Git ignores it, and `git check-ignore -v` blames line 1 without saying why line 2 has no effect. exclusa says why:
+Git ignores **both** files. The first line excludes the folder. Git stops there, so the exception never gets a chance. Change `config/` to `config/*` and the exception works for this direct child.
 
-```text
-$ python -m exclusa explain config/.env.example
-config/.env.example: IGNORED, because its folder 'config/' is excluded by .gitignore:1:config/
-  git never looks inside an excluded folder, so nothing below 'config/' can be re-included.
-  Your rule .gitignore:2:!config/.env.example matches this path but has no effect for that reason.
-  Fix: exclude the folder's contents instead of the folder, e.g. 'config/*' or 'config/**', then '!' works.
+| Untracked path | Original | After adding `*` | Why |
+|---|---|---|---|
+| `config/.env.example` | Ignored | **Kept** | Line 2 can now apply |
+| `config/.env` | Ignored | Ignored | Line 1 still matches the file |
+| `README.md` | Kept | Kept | Neither line matches |
+
+[Try the fix](https://rohitmunnuru9.github.io/exclusa/) and click any path for its deciding rule. Replace the examples with your own rules and paths. The browser runs the same Python archive you can download, in a worker using Pyodide. Your inputs stay in the tab. The build records Git answers for the five examples before and after each edit. A comparison appears only when the rules, paths and case setting match a recorded example. The CLI adds nested ignore files and comparisons with a real Git installation.
+
+## Run from a clean checkout
+
+Python 3.11+ · standard library only for the CLI, library and test suite. Use `python3` where needed. Git 2.52+ is recommended for live comparisons.
+
+```sh
+git clone https://github.com/RohitMunnuru9/exclusa.git
+cd exclusa
+python -m unittest
 ```
 
-## Results
+**Precision test command** — `python -m unittest`. Allow several minutes on Windows. Platform-specific tests can skip. Recorded comparisons work without Git. A live comparison runs when Git is available.
 
-Every number in these two tables is printed by `python verify.py`; nothing is typed by hand.
+For a quick challenge, try the boundary case that exposed a real bug during development.
+
+```sh
+python -m exclusa try 'foo**/bar' foobar
+python -m exclusa try '[z-a]' z
+python -m exclusa.prove --cases 10 --seed 42
+```
+
+The first path is kept on modern Git. The second is ignored. The third command creates disposable repositories and compares decisions **and** file lists against your Git. Change the seed to choose another sample. A mismatch exits 1, an incomplete comparison exits 2.
+
+## The evidence
+
+**9,516,600 comparisons, zero differences** in a bounded exhaustive sweep on Git 2.55 for Windows. Every pattern of one to five bytes over `ab*?[]` meets every name of one to eight bytes over `ab`, then `aB` with case folding. [Reproduce both runs](TESTING.md#exhaustive-short-patterns).
+
+Separately, the [historical ledger](TESTING.md) records **24,017,304 decisions** and **9,103 file lists** with zero reported differences across development runs. It includes 590 ignore files from Git, CPython, Node.js, Kubernetes and Linux, exercised on 216,261 real paths and 38,526 targeted probes. These counts include repeated inputs across builds. They do not guarantee equivalence on untested inputs.
+
+`python verify.py --check` replays the committed fixtures, checks this table and sums the historical ledger. It does not rerun the external repositories or millions of historical queries.
 
 | What | Size | Result |
 |---|---|---|
 | Official GitHub templates (github/gitignore, CC0) | 314 templates, 34,030 paths | 0 differences from git version 2.55.0.windows.2 |
 | Recorded random .gitignore files | 1,200 files, 667,200 decisions | 0 differences from git version 2.55.0.windows.2 |
 | Dead '!' rules found by lint in GitHub's Prestashop template | 18 | each confirmed by git |
-| Unit tests (python -m unittest) | 89 | one command |
+| Unit tests (python -m unittest) | 110 | one command |
 
-| Hostile pattern | exclusa time |
-|---|---|
-| (**/)x20 x, path 100 folders deep (git 2.55: 22.6 s in tools/race_git.py) | 0.00 s |
-| (a/**/)x24 z, path 60 folders deep (git 2.55: 38.4 s) | 0.00 s |
-| (**/)x2000 z, path 300 folders deep | 0.00 s |
-| (*a)x20000, one 40 KB line | 0.01 s |
-| a/**/ x150 c, every parent of a 300-folder path | 0.15 s |
+**Would the tests catch a broken implementation?** [Mutation testing](tools/mutate.py) deliberately changes one behavior at a time. The first run caught 27 of 32 mutations. After investigating the misses, adding regression cases and replacing one equivalent mutation, the suite caught all 32. This measures sensitivity to those specific edits. Branch coverage is reported separately by the CI evidence job.
 
-The git times come from `python tools/race_git.py` on the machine used for this build (Windows 11, git 2.55); run it to measure your own git. Where git finishes, exclusa gives the same answer.
+## Challenge the boundaries
 
-Beyond the committed tests, exclusa was compared with git on **24,017,304 decisions with 0 mismatches**: random `.gitignore` files and random repositories with nested `.gitignore` files (case-sensitive and case-insensitive), git 2.56.1 on Linux, macOS and Windows in CI, and the real `.gitignore` files of **git, CPython, Node.js, Kubernetes and the Linux kernel** (590 files, 254,787 paths). [TESTING.md](TESTING.md) lists every run, and the mutation test: 32 deliberately broken versions of the code, each removing one rule, and all 32 make a test fail.
+| Input | What the tests exercise | Source |
+|---|---|---|
+| Empty | Blank files, comments, lone `!`, spaces and bare stars | [Empty](tests/test_hostile.py) |
+| Malformed | Unclosed brackets, invalid UTF-8, NUL bytes, CR-only lines, repeated BOMs | [Malformed](tests/test_hostile.py) |
+| Huge | 100,000 rules, 10,000 path components, the 100 MiB cutoff, a 20,000-file walk | [Huge](tests/test_hostile.py) |
+| Ambiguous | Blocked exceptions, directory-only rules, nested precedence, ASCII case folding, `**` boundaries | [Rule tests](tests/test_must_pass.py) |
+| Unexpected failures | Missing Git answers, linked directories, paths outside a root, empty proof runs | [Boundaries](tests/test_boundaries.py) |
+| Optimized matching | Compare the one-pass matcher with separate matches on every parent | [Self-check](tests/test_selfcheck.py) |
+| Browser and build | Rule edits, UTF-8, folder hints, isolated CLI archive | [Preview](tests/test_preview.py) |
 
-## Usage
+## Use it in a project
 
-```bash
-python -m exclusa check PATH...      # like git check-ignore -v: the rule that ignores each path
-python -m exclusa ls [FOLDER]        # the files git would keep, without needing git
-python -m exclusa explain PATH...    # why a path is or is not ignored
-python -m exclusa lint [FILE]        # lines that silently do nothing
-python -m exclusa try PATTERN PATH   # one pattern, one path, side by side with your git
+Run these commands from the checkout. Replace `PROJECT` with your target folder. Pass global options before the command.
+
+```sh
+python -m exclusa --root PROJECT explain config/.env.example
+python -m exclusa --root PROJECT check -n config/.env README.md
+python -m exclusa --root PROJECT ls
+python -m exclusa lint PROJECT/.gitignore
 ```
 
-Options: `--root DIR`, `--ignorecase true|false` (git's `core.ignorecase`; default true on Windows and macOS, like a fresh `git init`), `--excludes-file FILE` (`core.excludesFile`). Exit codes follow `git check-ignore`: 0 something is ignored, 1 nothing is ignored, 128 error.
+For the download, replace `python -m exclusa` with `python exclusa.pyz`. Rebuild with `python tools/build.py`. The archive contains the Python package and entry point. No Git installation is needed for local decisions.
+
+- `check` and `try` return 0 for an ignored path and 1 for a kept path. `lint` returns 1 for findings. Use `explain` for the deciding rule and any blocked exceptions.
+- Set `--ignorecase true` or `--ignorecase false` to match the repository. Use `--excludes-file FILE` for a global excludes file. The CLI reads `.git/info/exclude` automatically.
+- For the library, start a new instance when ignore files change. Each instance caches parsed rules.
 
 ```python
-import exclusa
-ex = exclusa.Exclusa("path/to/repo", ignorecase=False)
-ex.is_ignored("build/app.o")              # True / False
-d = ex.decide("config/.env.example")      # .ignored, .rule (file, line), .via_parent, .shadowed
-list(ex.walk())                           # every file git would keep
+from exclusa import Exclusa
+from exclusa.preview import preview
+
+tree = Exclusa(".", ignorecase=False)
+decision = tree.decide("config/.env.example")
+print(decision.ignored, decision.via_parent, decision.rule)
+print(preview("*.log\n!important.log", ["debug.log", "important.log"]))
 ```
 
-`lint` reports only behaviour git really has: `!` rules that cannot apply because their folder is excluded, lines that can never match (unclosed `[`, unknown `[:class:]`, `//`, `./`), UTF-16 files (what PowerShell 5's `>` writes; git ignores nothing from them), CR-only line endings, trailing spaces git removes, trailing tabs git keeps, indented `#` lines, and the `core.ignorecase` bracket trap described below.
+## Engineering decisions
 
-## Edge cases covered
+1. **Walk parents first.** An excluded directory ends the decision. For visible directories the deepest applicable ignore file wins, then the last matching rule within it. The decision retains the source line and any blocked exceptions for explanation.
+2. **Match bytes.** In UTF-8, `caf?` misses `café` while `caf??` matches it. A Unicode-character glob would disagree with Git.
+3. **Remember previously solved positions.** Repeated `**` can cause recursive backtracking. Memoization avoids re-solving the same matcher states. On one [recorded stress case](TESTING.md#speed-against-git-on-hostile-patterns), Git took 38.36 seconds and exclusa took 0.021 seconds. Timings depend on inputs and hardware. Large inputs can still consume substantial memory and time.
+4. **Ask Git for expected answers.** The live prover caught a wrong assumption about `**` after literal text. [The fix](https://github.com/RohitMunnuru9/exclusa/commit/73e5a20) preserves the boundary when stripping a literal prefix.
 
-The brief asks for hostile input: empty, malformed, huge and ambiguous. Each item below is a test (the test class is named), and each expected answer was checked against git (`tools/check_hostile_expectations.py`).
+## Scope
 
-| Kind | Cases | Tests |
-|---|---|---|
-| Empty | empty file, only comments, only spaces, lines that are just `!`, `/`, `\`, `*`, `**`, `**/`, `/**`, `#`, `!*` | `test_hostile.Empty` |
-| Malformed | unclosed `[`, `[!`, `[]`, `[[:`, `[[:alpha`, trailing `\`, invalid UTF-8, NUL in a line, a second BOM, `\r\r\n`, a lone CR, UTF-16 file, `[a-]`, `[-a]`, `[a-\]`, NUL or wrong types in paths | `test_hostile.Malformed`, `test_must_pass.LineReading`, `test_hostile.Misuse` |
-| Huge | 100,000-line file, 10,000-folder-deep path, 1 MB pattern, 100 KB file name, the exact 100 MiB file-size limit, 20,000-file walk, patterns that hang or crash git | `test_hostile.Huge`, `test_must_pass.NeverHangs` |
-| Ambiguous | `!` inside an excluded folder, `foo/` against a file `foo`, `/foo` against `a/foo`, `**/foo` vs `**\/foo`, `foo**/bar` (git 2.52+), `[z-a]`, `[a/b]`, ignorecase folds ASCII only, nested `.gitignore` precedence, `info/exclude` vs `core.excludesFile`, path spellings (`./a`, `a//b`, `a/x/../b`), absolute paths, Windows `\` | `test_must_pass.*`, `test_hostile.Ambiguous` |
-| Command line | no command, no paths, missing root, path outside the root, missing lint file, stdin, exit codes, non-ASCII output on a cp1252 or ASCII console | `test_hostile.CommandLine` |
+- Answers concern **untracked paths**, like `git check-ignore --no-index`. Tracked files, sparse checkout, attributes, pathspec magic and automatic Git configuration discovery are outside the model. Ignore rules alone cannot protect stored secrets.
+- Targets modern Git semantics. Git before 2.52 differs on some double stars. macOS Unicode precomposition and Git for Windows path-length restrictions are not emulated. Directory traversal through links and walking Git metadata are intentionally restricted.
+- The playground handles one root file and up to 40 relative paths, with a 4,096-character limit per field. It runs exclusa locally. Use the CLI for independent verification against Git.
 
-### Not handled (on purpose, or not verified)
+## AI use and provenance
 
-* **Tracked files.** `.gitignore` does not apply to files git already tracks. exclusa reads ignore files, not git's index, so it answers "would git ignore this if it were untracked", like `git check-ignore --no-index`.
-* **Global configuration is not read automatically.** Pass `core.excludesFile` with `--excludes-file` and `core.ignorecase` with `--ignorecase`. `.git/info/exclude` is read.
-* **Different semantics, out of scope:** `.gitattributes`, sparse-checkout patterns, pathspec magic such as `:(exclude)`.
-* **Git versions before 2.52** treated `foo**/bar` differently; exclusa follows current git.
-* **macOS `core.precomposeunicode`** (NFD file names) is not verified: no Mac was available. CI runs the test suite on macOS, but the live git differential was run on Windows.
-* **Windows-only git limits on paths:** git for Windows treats `a:b` as a drive path and skips nested `.gitignore` files beyond 260 characters unless `core.longpaths` is set; exclusa does not imitate those limits.
-
-## How it works, and the main decisions
-
-```
-.gitignore bytes ──► line reader ──► rules ──► rule engine ──► decision (+ the rule, the reason)
-                     (dir.c rules)            parent folders first,
-                                              deepest file first,
-                                              last matching line wins
-                                     each rule ──► matcher (wildmatch.c semantics, memoised)
-```
-
-* **Follow git's code, not its documentation.** The documentation says `foo/*` does not match `foo/bar/hello.c`, yet git ignores it (the folder `foo/bar` matches). exclusa ports git's `dir.c` and `wildmatch.c` step by step, quirks included: `[z-a]` matches `z`; with `core.ignorecase=true` an upper-case letter inside `[...]` never matches (we reproduce it and `lint` warns); a NUL byte ends a line; only spaces, not tabs, are trimmed.
-* **Git's answers without git's worst case.** Git's matcher is a recursive backtracker; some `**` patterns make it take tens of seconds per path (38 s for `(a/**/)x24 z` above). exclusa's matcher computes exactly the same function but remembers every (pattern position, text position) it has solved, so each is solved once. Two pre-checks skip work that provably cannot match, `**/**/` runs are shortened (they mean the same), and patterns with many `**` segments are matched against all parent folders of a path in one pass. A self-check test compares that one-pass method with the faithful one on every parent folder.
-* **Bytes, like git.** `?` matches one byte: `caf?` does not match `café`, `caf??` does.
-* **The proof is part of the product.** `python -m exclusa.prove` builds random repositories, asks `git check-ignore`, and compares. It avoids the ways git misleads a naive test harness: it never uses `-v` (it crashes on paths 24+ folders deep), never queries with a trailing `/` (git then treats files as folders), switches off global git configuration, and puts a timeout on every call.
-* **Standard library only**, so a judge runs everything with no install, on Windows, Linux or macOS.
-
-The differential prover found one real bug during the build: a `**` after a literal prefix (`foo**/bar`) was treated as special, which git stopped doing in 2.52. Fixed in commit `73e5a20`, with a regression test.
-
-## How AI tools were used
-
-The code was written during the event with Claude (Claude Code) as a pair programmer: it drafted modules and tests from a plan and a catalogue of git's behaviour prepared before kickoff (notes only, no code), and I reviewed the changes, ran everything, and decided what to keep. AI-written code is exactly what this project is built to distrust: every behaviour is checked against git itself, by recorded answers in the test suite and by the live prover, and the prover caught one AI mistake (the `**` boundary rule above) that the hand-written tests had missed. [EXPLAIN.md](EXPLAIN.md) walks through every part of the code in plain words.
-
-## Files
-
-```
-exclusa/_wildmatch.py   the matcher (git's wildmatch.c semantics, memoised)
-exclusa/_patterns.py    reading .gitignore lines, matching one rule
-exclusa/_engine.py      the rule engine and the folder walker
-exclusa/_lint.py        lint
-exclusa/cli.py          the command line
-exclusa/prove.py        the differential prover against git
-tests/                  the test suite; tests/data holds the recorded git answers and the templates
-tools/                  scripts that recorded the data
-verify.py               prints every number in this README
-```
+Planning notes and a catalogue of Git behavior were prepared before kickoff. Claude Code helped implement the matcher, CLI, tests and documentation during the build. OpenAI Codex audited the results, fixed path handling and incomplete comparisons, added the exhaustive sweep, browser playground, packaging and CI checks, and revised the documentation. Tests compare the implementation with Git and preserve regressions found during development. [EXPLAIN.md](EXPLAIN.md) walks through the code and verification process.

@@ -9,8 +9,8 @@ jobs:
         python: ["3.11", "3.12", "3.13"]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - run: git --version
@@ -25,8 +25,8 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - name: Matrix, case-sensitive
@@ -38,3 +38,39 @@ jobs:
       - name: Nested trees and ls against git ls-files
         shell: bash
         run: python -m exclusa.prove --cases 400 --seed 13 | tee t1.txt && echo "::notice title=trees $(git --version)::$(tail -n 2 t1.txt | tr '\n' ' ')"
+
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - name: Replay the README and reconcile historical totals
+        run: python tools/presubmit.py
+      - name: Collect branch coverage including the live Git prover
+        run: |
+          python -m pip install coverage==7.18.0
+          python -m coverage run --branch --source=exclusa -m unittest
+          python -m coverage report -m | tee coverage.txt
+          cat coverage.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Repeat byte fuzz and heavy-pattern self checks
+        run: |
+          EXCLUSA_FUZZ=60000 EXCLUSA_FUZZ_SEED=2126 python -m unittest tests.test_hostile.Fuzz
+          EXCLUSA_SELFCHECK=40000 python -m unittest tests.test_selfcheck
+      - name: Mutation sensitivity
+        run: python tools/mutate.py
+
+  exhaustive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      matrix:
+        mode: ["", "--ignorecase"]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: python tools/exhaustive.py --depth 5 --width 8 ${{ matrix.mode }}

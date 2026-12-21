@@ -1,6 +1,17 @@
-# Testing strategy and every run
+# Testing strategy and run ledger
 
-exclusa makes one claim: **for any .gitignore and any path, it gives git's answer.** A claim about "any" input cannot be proved by examples we pick, so most of the evidence compares exclusa with git itself on inputs nobody chose by hand.
+Our reference is Git's treatment of untracked paths. These are measured comparisons within the [documented scope](README.md#scope), not a proof for arbitrary inputs. The historical ledger aggregates runs across commits and may include repeated inputs. The finite sweep below is reported separately.
+
+## Exhaustive short patterns
+
+On Git 2.55.0.windows.2, the following two commands checked every nonempty pattern of length 1–5 over the six bytes `ab*?[]` against every nonempty name of length 1–8 over `ab` or `aB`. Each pattern lives in its own folder. Git receives the relative paths over NUL-delimited stdin. These queries use hypothetical untracked files, so no file contents are needed.
+
+```sh
+python tools/exhaustive.py --depth 5 --width 8
+python tools/exhaustive.py --depth 5 --width 8 --ignorecase
+```
+
+Each mode checked 9,330 patterns × 510 names = 4,758,300 decisions, with zero differences in each mode. This covers malformed brackets and repeated stars systematically. Nested rule precedence, Unicode and directory-only patterns need separate tests. The CI exhaustive jobs replay the same domains.
 
 ## Four kinds of evidence
 
@@ -20,7 +31,7 @@ Never by reading exclusa's own output. Expected answers come from `git check-ign
 * no `-v` (it crashes on paths 24 or more folders deep);
 * no trailing `/` on queries (git then treats files as folders); real files and folders are created on disk;
 * system and global git configuration switched off, `core.ignorecase` set explicitly;
-* a timeout on every call, because git's matcher can take tens of seconds per path on some `**` patterns. A timeout is reported as "git gave up", never counted as a pass or a mismatch.
+* a timeout on every comparison, because git's matcher can take tens of seconds per path on some `**` patterns. A timeout is reported as "git gave up", never counted as a pass or a mismatch.
 
 ## Runs against git (git 2.55.0.windows.2, Windows 11)
 
@@ -50,13 +61,13 @@ The file list (`exclusa ls`) compared with `git ls-files --others --exclude-stan
 
 ## Runs on Linux, macOS and Windows git (GitHub Actions)
 
-The `prove` job in `.github/workflows/ci.yml` runs on every push and publishes its counts as annotations on the run. Results for commit `b5cb0e8`:
+The `prove` job publishes counts for each push. Historical [job logs for b5cb0e8](https://github.com/RohitMunnuru9/exclusa/actions/runs/50500117654) show 393 Windows lists. Seven empty generated trees were skipped in that version. The current prover checks the file list even for an empty tree and returns status 2 on incomplete comparisons.
 
 | Runner | git | Decisions | `ls` lists compared | Mismatches |
 |---|---|---|---|---|
 | ubuntu-latest | 2.56.1 | 2,251,292 | 400, 0 different | 0 |
 | macos-latest | 2.56.1 | 2,251,134 | 400, 0 different | 0 |
-| windows-latest | 2.56.1.windows.2 | 1,671,415 | 400, 0 different (the step fails on any difference) | 0 |
+| windows-latest | 2.56.1.windows.2 | 1,671,415 | 393, 0 different | 0 |
 
 ## Real repositories
 
@@ -73,7 +84,7 @@ The `prove` job in `.github/workflows/ci.yml` runs on every push and publishes i
 
 Symbolic links, submodules and names that differ only in case (which a Windows file system cannot hold side by side) were left out: 137 entries in all, listed per repository by the script.
 
-**Grand total against git: 24,017,304 decisions on four git builds (2.55 Windows; 2.56.1 Linux, macOS and Windows), plus 8,710 file lists, including the real .gitignore files of git, CPython, Node.js, Kubernetes and Linux: 0 mismatches, git never gave up.**
+**Historical total of 24,017,304 decisions and 9,103 file lists, with zero reported differences.** The list count is 3,955 + 3,955 + 400 + 400 + 393. The decision total includes the five real repositories. File lists were compared on generated trees. `python verify.py --check` sums the 15 detail rows and checks both totals against the README.
 
 ## Speed against git on hostile patterns
 
@@ -113,7 +124,7 @@ One mismatch appeared during the build: `/!b**/**/` against the folder `!bang`. 
 
 ```bash
 python -m unittest                                   # everything committed
-python verify.py                                     # the README numbers
+python verify.py                                     # replay fixtures and display local timings
 python -m exclusa.prove --cases 300                  # tree mode against your git
 python -m exclusa.prove --matrix --cases 500         # matrix mode against your git
 python -m exclusa.prove --matrix --cases 500 --ignorecase

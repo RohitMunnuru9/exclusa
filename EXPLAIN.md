@@ -32,7 +32,7 @@ Files of 100 MiB or more are skipped with a warning, and a `.gitignore` that is 
 
 The function `_dowild` is a line-by-line translation of git's `dowild()` in `wildmatch.c`, including its odd corners (`[z-a]` matches `z`; an unknown `[:class:]` makes the pattern fail; with case folding on, upper-case letters inside a bracket never match).
 
-**Why it never hangs.** Git's `dowild()` tries possibilities recursively and backtracks. For some patterns with many stars it re-tries the same sub-problem millions of times. The sub-problem is fully described by two numbers: where we are in the pattern and where we are in the text. So we store the answer for each pair the first time we compute it (`memo`), and the loop that follows a star remembers every text position it visited (`star_loop`). Each pair is then solved at most once.
+**How it avoids repeated backtracking.** Git's `dowild()` tries possibilities recursively and backtracks. For some patterns with many stars it re-tries the same sub-problem millions of times. The sub-problem is fully described by two numbers: where we are in the pattern and where we are in the text. So we store the answer for each pair the first time we compute it (`memo`), and the loop that follows a star remembers every text position it visited (`star_loop`). Each pair is then solved at most once.
 
 Three shortcuts skip work without changing any answer:
 
@@ -71,14 +71,14 @@ For patterns with many `**` segments, checking every parent folder separately wo
 
 `check`, `ls`, `explain`, `lint` and `try`. Errors print one line to stderr and exit with 128, like git; Ctrl-C exits with 130; a broken pipe (`| head`) exits quietly; output that the console cannot encode is escaped instead of crashing.
 
-`try` writes the pattern to a temporary repository, creates the path, and asks both exclusa and your git.
+`try` writes the pattern to a temporary repository, asks exclusa and Git about a hypothetical path, and leaves the user-named path untouched.
 
 ## 6. The proof against git (`exclusa/prove.py`)
 
 * `run` (default): builds random trees with nested `.gitignore` files full of tricky patterns, asks `git check-ignore --no-index -z --stdin`, and compares every path.
-* `run_matrix` (`--matrix`): one fixed tree of 556 files and folders, thousands of random root `.gitignore` files. Much faster, so it can check millions of decisions. `--record` saves git's answers, which is how `tests/data/differential_*.json` was made.
+* `run_matrix` (`--matrix`): one fixed tree whose size depends on platform filename support, thousands of random root `.gitignore` files. Much faster, so it can check millions of decisions. `--record` saves git's answers, which is how `tests/data/differential_*.json` was made.
 
-How git is asked: never with `-v` (it crashes on deep paths), never with a trailing `/` (git then treats files as folders), with global configuration switched off, `core.ignorecase` set explicitly, and a timeout on every call.
+How git is asked: never with `-v` (it crashes on deep paths), never with a trailing `/` (git then treats files as folders), with global configuration switched off, `core.ignorecase` set explicitly, and a timeout on each comparison.
 
 ## 7. The tests (`tests/`)
 
@@ -88,3 +88,12 @@ How git is asked: never with `-v` (it crashes on deep paths), never with a trail
 * `test_differential.py`: 667,200 recorded git decisions, plus a live run against your git.
 * `test_selfcheck.py`: the one-pass folder matcher against the faithful one.
 * `test_lint.py`: every lint warning, including the 18 dead `!` rules in GitHub's Prestashop template.
+
+* `test_boundaries.py` and `test_contract.py` exercise failure paths, linked folders, classes and CLI behavior.
+* `test_preview.py` checks example edits and runs the archive in an isolated interpreter.
+
+## 8. Browser and build
+
+`python tools/build.py` writes a zipapp with fixed timestamps and platform metadata. The same package runs on the command line and inside a Pyodide worker. `python tools/build.py --web` adds the web interface, downloads the pinned runtime, checks the package digest and records Git answers for both states of each bundled example. A disagreement fails the build. Serve the result locally with `python -m http.server 8000 --bind 127.0.0.1 --directory dist`.
+
+`preview.py` supplies a virtual root file and overrides parent discovery. Each input is a relative path. Folder hints come from trailing slashes. The worker passes the data through JSON into a fixed Python function. JavaScript renders text nodes and shows Git evidence only for matching stored inputs. A time limit lets the user restart the worker after an expensive query. Browser automation is separate from the standard-library tests and uses Playwright with Chromium or Edge.

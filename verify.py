@@ -1,9 +1,9 @@
-"""Recompute every number shown in the README, from the committed data and the code.
+"""Replay committed answers and reconcile the totals of the historical Git runs.
 
     python verify.py            print the results table
     python verify.py --check    also fail if README.md shows different numbers
 
-Nothing in the README's results table is typed by hand: it is this script's output.
+Historical timings and external comparisons are not rerun by this command.
 """
 
 from __future__ import annotations
@@ -21,6 +21,7 @@ sys.path.insert(0, HERE)
 
 from exclusa import Exclusa  # noqa: E402
 from exclusa._lint import lint_bytes  # noqa: E402
+from pathlib import Path
 
 DATA = os.path.join(HERE, "tests", "data")
 
@@ -58,7 +59,9 @@ def differential() -> tuple[int, int, int, str]:
                 with open(os.path.join(tmp, ".gitignore"), "wb") as f:
                     f.write(content.encode("latin-1"))
                 ex = Exclusa(tmp, ignorecase=rec["ignorecase"], info_exclude=False)
-                for (p, d), v in zip(paths, verdicts):
+                if set(verdicts) - {"0", "1"}:
+                    raise ValueError("Invalid recorded verdict")
+                for (p, d), v in zip(paths, verdicts, strict=True):
                     checked += 1
                     bad += ex.is_ignored(p, is_dir=d) != (v == "1")
     finally:
@@ -115,6 +118,32 @@ def count_tests() -> int:
     return sum(1 for _ in walk(suite))
 
 
+def history(document):
+    """Read the detail rows rather than copying the grand total into a second file."""
+    decisions = lists = runs = 0
+    for line in document.splitlines():
+        if not line.startswith("| "):
+            continue
+        cells = [c.strip() for c in line.strip("|").replace(",", "").split("|")]
+        name = cells[0]
+        if name.startswith(("seeds 5", "seeds 6", "seeds 7", "seeds 8", "recorded for the test suite")):
+            decisions += int(cells[2])
+        elif name.startswith("seeds 9"):
+            lists += int(cells[1])
+            decisions += int(cells[3])
+        elif name.endswith("-latest"):
+            decisions += int(cells[2])
+            lists += int(cells[3].split()[0])
+        elif name in {"git/git", "python/cpython", "nodejs/node", "kubernetes/kubernetes", "torvalds/linux"}:
+            decisions += int(cells[3]) + int(cells[4])
+        else:
+            continue
+        runs += 1
+    if runs != 15:
+        raise ValueError(f"Historical ledger expected 15 rows, found {runs}")
+    return decisions, lists
+
+
 def main() -> int:
     t0 = time.time()
     n_tpl, tpl_checked, tpl_bad, tpl_git = templates()
@@ -140,9 +169,16 @@ def main() -> int:
     if "--check" in sys.argv:
         with open(os.path.join(HERE, "README.md"), encoding="utf-8") as f:
             readme = f.read()
-        for r in rows:
-            if r[1] not in readme:
-                print(f"README does not show: {r[1]}")
+        ledger = Path(HERE, "TESTING.md").read_text(encoding="utf-8")
+        decisions, lists = history(ledger)
+        print(f"Historical runs: {decisions:,} decisions and {lists:,} file lists")
+        for number in (f"{decisions:,} decisions", f"{lists:,} file lists"):
+            if number not in ledger or number not in readme:
+                print("Historical total missing:", number)
+                ok = False
+        for label, size, result in rows:
+            if f"| {label} | {size} | {result} |" not in readme:
+                print(f"README row differs: {label} | {size} | {result}")
                 ok = False
     return 0 if ok else 1
 
