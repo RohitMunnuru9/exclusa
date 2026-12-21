@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>exclusa — .gitignore playground</title>
+<meta name="description" content="See which files a Git ignore rule hides. Edit rules and compare paths in your browser.">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+<header><div class="wrap bar">
+  <a class="logo" href="./"><i></i>exclusa</a>
+  <nav><a href="exclusa.pyz" download>Download CLI</a><a href="https://github.com/RohitMunnuru9/exclusa">GitHub ↗</a></nav>
+</div></header>
+<main class="wrap">
+  <div class="kicker">CODE OLYMPICS &nbsp; / &nbsp; PRECISION &nbsp; 2026</div>
+  <h1>What does <span>.gitignore</span> hide?</h1>
+  <p>Edit the rules and see which untracked files Git would keep. Your inputs stay in this tab.</p>
+  <div id="samples" aria-label="Examples"></div>
+  <div class="grid">
+    <section class="editor">
+      <div class="row"><label for="rules">.gitignore</label><button id="reset">Reset example</button></div>
+      <textarea spellcheck="false" id="rules" maxlength="4096" rows="4" autocomplete="off"></textarea>
+      <div class="row"><label for="paths">Paths</label><small>One per line</small></div>
+      <textarea spellcheck="false" id="paths" maxlength="4096" rows="5" autocomplete="off"></textarea>
+      <div class="options"><label><input type="checkbox" id="fold"> Ignore case</label>
+        <button id="fix">Try the fix →</button></div>
+    </section>
+    <section class="results">
+      <div class="row"><h2>Decisions</h2><small id="summary" aria-live="polite"></small></div>
+      <div id="output"></div>
+      <div id="detail" aria-live="polite"></div>
+      <button id="retry" hidden>Reload Python</button>
+    </section>
+  </div>
+  <footer><span id="status" role="status">Loading Python…</span>
+    <a href="https://github.com/RohitMunnuru9/exclusa/blob/main/TESTING.md">How we test against Git ↗</a></footer>
+  <details><summary>Scope and controls</summary>
+    <p>One root ignore file, up to 40 relative paths. End folders with a slash. The switch folds ASCII case.
+    Select a result for its deciding line. “Changed” compares with the original example rules on your current paths.
+    For nested rules and live Git comparisons, download the CLI and run <code>python exclusa.pyz --help</code> with Python 3.11+.
+    The playground uses <a href="https://pyodide.org/">Pyodide 0.27.7</a> to run the same Python package locally.</p>
+  </details>
+</main>
+<script src="app.js"></script>
+</html>

@@ -120,6 +120,13 @@ class Exclusa:
         if warning and warning not in self.warnings:
             self.warnings.append(warning)
 
+    def _parent_exists(self, full, d):
+        if d in self._dir_lists:
+            return True
+        if _linked(full):
+            raise Error(f"cannot query through linked directory {_show(d)!r}")
+        return os.path.isdir(full)
+
     def _dir_list(self, d: bytes) -> list[Pattern]:
         """Patterns of the .gitignore in directory ``d`` (relative, b"" for the root)."""
         pats = self._dir_lists.get(d)
@@ -216,9 +223,7 @@ class Exclusa:
             if exists:
                 try:
                     full = os.path.join(full, parts[depth - 1])
-                    if d not in self._dir_lists and _linked(full):
-                        raise Error(f"cannot query through linked directory {_show(d)!r}")
-                    exists = d in self._dir_lists or os.path.isdir(full)
+                    exists = self._parent_exists(full, d)
                 except (UnicodeError, ValueError):
                     exists = False
             pat = self._last_match(lists + self._global, d, True, rel)
