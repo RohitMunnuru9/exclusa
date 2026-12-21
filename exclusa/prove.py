@@ -88,7 +88,8 @@ def _materialise(root: bytes, tree: dict, rng: random.Random, paths: list, rel: 
 
 
 def _git_env(home: str) -> dict:
-    env = dict(os.environ)
+    # Run in an isolated repository even when called from a Git hook.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, HOME=home, XDG_CONFIG_HOME=home,
                LC_ALL="C", GIT_TERMINAL_PROMPT="0")
     return env
@@ -139,9 +140,8 @@ def run(cases: int, seed: int, ignorecase: bool, verbose: bool = False) -> int:
                 f.write(b"\n".join(_rand_pattern(rng) for _ in range(rng.randint(1, 6))) + b"\n")
             paths: list[bytes] = []
             _materialise(root, _rand_tree(rng), rng, paths)
-            if not paths:
-                continue
-            truth = git_ignored(tmp, paths, ignorecase)
+            # Empty trees still have a .gitignore to compare in the file list.
+            truth = git_ignored(tmp, paths, ignorecase) if paths else set()
             if truth is None:
                 gave_up += 1
                 continue
@@ -158,7 +158,9 @@ def run(cases: int, seed: int, ignorecase: bool, verbose: bool = False) -> int:
                         _show_ignore_files(root)
             # The file list (exclusa ls) must equal git's list of untracked, not ignored files.
             kept = git_ls_kept(tmp, ignorecase)
-            if kept is not None:
+            if kept is None:
+                gave_up += 1
+            else:
                 walks += 1
                 ours_kept = {os.fsencode(p) for p in ex.walk()}
                 if ours_kept != kept:
@@ -173,7 +175,7 @@ def run(cases: int, seed: int, ignorecase: bool, verbose: bool = False) -> int:
     print(f"{version}; ignorecase={ignorecase}; seed={seed}")
     print(f"cases: {cases}, paths checked: {checked}, mismatches: {mismatched}, git gave up: {gave_up}, {secs:.1f}s")
     print(f"file lists (ls) compared with git ls-files: {walks}, different: {walk_bad}")
-    return 1 if mismatched or walk_bad else 0
+    return 1 if mismatched or walk_bad else 2 if gave_up or not checked else 0
 
 
 def _show_ignore_files(root: bytes) -> None:
@@ -267,13 +269,13 @@ def run_matrix(cases: int, seed: int, ignorecase: bool, record: str | None = Non
     print(f"{version}; ignorecase={ignorecase}; seed={seed}; matrix of {len(paths)} paths")
     print(f"gitignore files: {cases}, decisions checked: {checked}, mismatches: {mismatched}, "
           f"git gave up: {gave_up}, {secs:.1f}s")
-    if record is not None:
+    if record is not None and checked and not gave_up:
         import json
 
         with open(record, "w", encoding="utf-8") as f:
             json.dump({"git": version, "ignorecase": ignorecase, "seed": seed,
                        "paths": [[p.decode("utf-8"), d] for p, d in tree], "cases": rows}, f)
-    return 1 if mismatched else 0
+    return 1 if mismatched else 2 if gave_up or not checked else 0
 
 
 def main(argv=None) -> int:
@@ -285,6 +287,10 @@ def main(argv=None) -> int:
     ap.add_argument("--record", help="with --matrix: save git's answers to this JSON file")
     ap.add_argument("--progress", type=int, default=0, help="with --matrix: print a progress line every N files")
     a = ap.parse_args(argv)
+    if a.cases <= 0:
+        ap.error("--cases must be positive")
+    if a.record and not a.matrix:
+        ap.error("--record requires --matrix")
     if a.matrix:
         return run_matrix(a.cases, a.seed, a.ignorecase, a.record, a.progress)
     return run(a.cases, a.seed, a.ignorecase)

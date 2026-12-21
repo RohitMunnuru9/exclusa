@@ -1,9 +1,9 @@
-"""exclusa: which files does .gitignore exclude? The exact answer git gives, proven against git.
+"""exclusa: explain Git ignore decisions for untracked paths.
 
     >>> import exclusa
     >>> ex = exclusa.Exclusa("path/to/repo")
     >>> ex.is_ignored("config/.env.example")
-    >>> print(exclusa.explain(ex, "config/.env.example"))
+    >>> decision = ex.decide("config/.env.example")
 """
 
 from ._engine import Decision, Error, Exclusa

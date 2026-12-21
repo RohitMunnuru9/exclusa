@@ -60,6 +60,15 @@ def _disk_path(root: bytes, rel: bytes, *more: bytes) -> bytes | None:
         return None
 
 
+def _linked(path: bytes) -> bool:
+    """Do not descend into symlinks or Windows junctions."""
+    try:
+        info = os.lstat(path)
+    except (OSError, UnicodeError, ValueError):
+        return False
+    return stat.S_ISLNK(info.st_mode) or getattr(info, "st_reparse_tag", None) == 0xA0000003
+
+
 def _to_bytes(path) -> bytes:
     if isinstance(path, bytes):
         return path
@@ -173,6 +182,8 @@ class Exclusa:
                     raise Error(f"{_show(_to_bytes(path))!r} is outside the root folder")
                 parts.pop()
                 continue
+            if os.name == "nt" and (b":" in part or part.rstrip(b" ") in (b".", b"..")):
+                raise Error("invalid Windows path component")
             parts.append(part)
         if not parts:
             raise Error("the path is empty or is the root folder itself")
@@ -193,8 +204,6 @@ class Exclusa:
     def decide(self, path, *, is_dir: bool | None = None) -> Decision:
         """Full decision for one path: whether it is ignored, and the rule that decided it."""
         rel, trailing = self.normalize(path)
-        if is_dir is None:
-            is_dir = trailing or self._is_dir_on_disk(rel)
         shown = _show(rel)
         parts = rel.split(b"/")
         root_list = self._dir_list(b"")
@@ -207,11 +216,15 @@ class Exclusa:
             if exists:
                 try:
                     full = os.path.join(full, parts[depth - 1])
+                    if d not in self._dir_lists and _linked(full):
+                        raise Error(f"cannot query through linked directory {_show(d)!r}")
                     exists = d in self._dir_lists or os.path.isdir(full)
                 except (UnicodeError, ValueError):
                     exists = False
             pat = self._last_match(lists + self._global, d, True, rel)
             if pat is not None and not pat.negative:
+                if is_dir is None:
+                    is_dir = trailing or self._is_dir_on_disk(rel)
                 shadowed = tuple(
                     p for p in self._all_candidates(lists, parts, depth)
                     if p.negative and matches(p, rel, is_dir, self.ignorecase)
@@ -220,6 +233,8 @@ class Exclusa:
             sub = self._dir_list(d) if exists else None
             if sub:  # empty lists change nothing; skipping them keeps very deep paths fast
                 lists.insert(0, sub)
+        if is_dir is None:
+            is_dir = trailing or self._is_dir_on_disk(rel)
         pat = self._last_match(lists + self._global, rel, is_dir, rel)
         return Decision(shown, pat is not None and not pat.negative, pat, warnings=tuple(self.warnings))
 
@@ -228,11 +243,13 @@ class Exclusa:
         out = [p for pats in lists + self._global for p in pats]
         # .gitignore files inside the excluded directory are never read by git, but a reader
         # may have put a "!" rule there; look at them too so explain() can mention them.
+        # Stop at the first absent parent, even on a 10,000-component query.
         for k in range(depth, len(parts)):
             d = b"/".join(parts[:k])
-            full = _disk_path(self.root, d, b".gitignore")
-            if full is not None and os.path.isfile(full):
-                out.extend(self._dir_list(d))
+            folder = _disk_path(self.root, d)
+            if folder is None or _linked(folder) or not self._is_dir_on_disk(d):
+                break
+            out.extend(self._dir_list(d))
         return out
 
     def is_ignored(self, path, *, is_dir: bool | None = None) -> bool:
@@ -250,6 +267,11 @@ class Exclusa:
     def _walk(self, start: bytes):
         lists_stack: list[list[Pattern]] = []
         if start:
+            folder = self.root
+            for part in start.split(b"/"):
+                folder = os.path.join(folder, part)
+                if os.path.normcase(part).rstrip(b" .") == b".git" or _linked(folder):
+                    raise Error("cannot walk Git metadata or linked directories")
             d = self.decide(start, is_dir=True)
             if d.ignored:
                 return
@@ -271,7 +293,7 @@ class Exclusa:
             subdirs = []
             for e in entries:
                 name = e.name
-                if name == b".git":
+                if os.path.normcase(name) == b".git":
                     continue
                 rel = d + b"/" + name if d else name
                 try:
@@ -282,6 +304,8 @@ class Exclusa:
                 if pat is not None and not pat.negative:
                     continue
                 if is_dir:
+                    if os.name == "nt" and _linked(e.path):
+                        continue
                     subdirs.append((rel, [self._dir_list(rel)] + lists))
                 else:
                     yield _show(rel)

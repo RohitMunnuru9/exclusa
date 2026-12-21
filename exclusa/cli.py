@@ -58,20 +58,22 @@ def _try(pattern: str, path: str, ignorecase: bool) -> int:
         root = os.fsencode(tmp)
         with open(os.path.join(root, b".gitignore"), "wb") as f:
             f.write(os.fsencode(pattern) + b"\n")
-        rel = os.fsencode(path).replace(b"\\", b"/").strip(b"/")
-        is_dir = path.endswith("/")
-        full = os.path.join(root, *rel.split(b"/"))
-        os.makedirs(full if is_dir else os.path.dirname(full) or root, exist_ok=True)
-        if not is_dir:
-            open(full, "wb").close()
-        ours = Exclusa(root, ignorecase=ignorecase, info_exclude=False).decide(rel)
+        # check-ignore --no-index accepts hypothetical paths. Never create a user-named file.
+        engine = Exclusa(root, ignorecase=ignorecase, info_exclude=False)
+        rel, is_dir = engine.normalize(path)
+        if b".git" in rel.lower().split(b"/"):
+            raise Error("try expects a working-tree path outside .git")
+        ours = engine.decide(rel, is_dir=is_dir)
+        if is_dir:
+            rel += b"/"
         _out(f"exclusa: {'IGNORED' if ours.ignored else 'not ignored'}")
         if shutil.which("git"):
-            from .prove import git_ignored
-            subprocess.run(["git", "init", "-q", tmp], check=True, capture_output=True)
+            from .prove import _git_env, git_ignored
+            subprocess.run(["git", "init", "-q", tmp], check=True, capture_output=True, env=_git_env(tmp), timeout=20)
             truth = git_ignored(tmp, [rel], ignorecase)
             if truth is None:
                 _out("git:     gave up (crashed or took too long)")
+                return 128
             else:
                 g = rel in truth
                 _out(f"git:     {'IGNORED' if g else 'not ignored'}  ({'same answer' if g == ours.ignored else 'DIFFERENT'})")
@@ -157,7 +159,7 @@ def main(argv=None) -> int:
         for w in ex.warnings:
             print(f"warning: {w}", file=sys.stderr)
         return 0 if any_ignored else 1
-    except Error as exc:
+    except (Error, subprocess.SubprocessError, UnicodeError) as exc:
         print(f"exclusa: error: {exc}", file=sys.stderr)
         return 128
     except KeyboardInterrupt:
