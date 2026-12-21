@@ -57,14 +57,19 @@ $("edit").onclick = () => {
   saved = $("paths").value;
   $("editor").showModal();
 };
-$("editor").onclose = () => {
-  if ($("editor").returnValue !== "apply") $("paths").value = saved;
-  $("editor").returnValue = "";
+$("editor").oncancel = () => { $("paths").value = saved; };
+$("cancel").onclick = () => {
+  $("paths").value = saved;
+  $("editor").close();
+};
+$("apply").onclick = () => {
+  // Start the new query synchronously. The native close event runs on a later task.
+  $("editor").close();
   selected = 0;
+  $("canvas").scrollTop = 0;
+  clear("Tracing paths…");
   update();
 };
-$("cancel").onclick = () => $("editor").close();
-$("apply").onclick = () => $("editor").close("apply");
 $("about").onclick = () => $("info").showModal();
 $("replay").onclick = () => {
   if (!decisions.length) return;

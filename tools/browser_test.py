@@ -46,6 +46,8 @@ def smoke(browser, url, width):
         assert "Matches Git" in page.inner_text("#receipt")
     page.fill("#rules", "*.tmp")
     edit("one.tmp\ntwo.md")
+    page.locator('.decision[title="one.tmp"] .ignored').wait_for()
+    page.locator('.decision[title="two.md"] .kept').wait_for()
     settled()
     assert page.locator(".ignored").count() == 1
     assert "Custom input" in page.inner_text("#receipt")
