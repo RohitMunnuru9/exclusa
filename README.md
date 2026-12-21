@@ -6,6 +6,10 @@
 
 [**Open the playground ↗**](https://rohitmunnuru9.github.io/exclusa/) &nbsp; · &nbsp; [Download the Python CLI](https://rohitmunnuru9.github.io/exclusa/exclusa.pyz) &nbsp; · &nbsp; [Test evidence](TESTING.md) &nbsp; · &nbsp; [Inside the matcher](EXPLAIN.md) &nbsp; · &nbsp; [CI runs](https://github.com/RohitMunnuru9/exclusa/actions/workflows/ci.yml)
 
+[![Live path trace showing Git stopping at config/ before an exception can apply](playground.png)](https://rohitmunnuru9.github.io/exclusa/)
+
+Select **Replay** to follow the selected file through the rules. Choose **Try the fix** to change one character, then select the two configuration files to compare their outcomes. The screenshot shows a local build. The deployed examples display the Git version that checked them.
+
 ## One character changes the answer
 
 You want to share an example configuration and keep the real credentials out of Git. This looks reasonable.

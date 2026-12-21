@@ -1,46 +1,73 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>exclusa — .gitignore playground</title>
-<meta name="description" content="See which files a Git ignore rule hides. Edit rules and compare paths in your browser.">
+<meta name="theme-color" content="#101112">
+<title>exclusa — Trace your .gitignore</title>
+<meta name="description" content="Follow Git's decision from a rule to a folder to a file. Edit a .gitignore in your browser.">
+<link rel="preload" as="font" href="grotesk.woff2" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css">
-<link rel="icon" href="data:,">
+<link rel="icon" href="mark.svg">
+</head>
+<body>
 <header><div class="wrap bar">
-  <a class="logo" href="./"><i></i>exclusa</a>
-  <nav><a href="exclusa.pyz" download>Download CLI</a><a href="https://github.com/RohitMunnuru9/exclusa">GitHub ↗</a></nav>
+  <a class="logo" href="./"><img src="mark.svg" width="36" height="36" alt="">exclusa</a>
+  <span class="product">.gitignore explorer</span>
+  <nav><a href="https://github.com/RohitMunnuru9/exclusa"><svg viewBox="0 0 24 24"><path d="M8 20c-5 1-3-3-5-3m14 5v-3q0-2-1-3c4-.5 6-2 6-7q0-2-2-4l-.1-4-4 2q-4-1-8 0L4 1l-.1 4Q2 7 2 9c0 5 2 6.5 6 7q-1 1-1 3v3"/></svg>GitHub</a>
+  <a href="exclusa.pyz" download><svg viewBox="0 0 24 24"><path d="M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5"/></svg>Download CLI</a></nav>
 </div></header>
 <main class="wrap">
-  <div class="kicker">CODE OLYMPICS &nbsp; / &nbsp; PRECISION &nbsp; 2026</div>
-  <h1>What does <span>.gitignore</span> hide?</h1>
-  <p>Edit the rules and see which untracked files Git would keep. Your inputs stay in this tab.</p>
-  <div id="samples" aria-label="Examples"></div>
-  <div class="grid">
-    <section class="editor">
-      <div class="row"><label for="rules">.gitignore</label><button id="reset">Reset example</button></div>
-      <textarea spellcheck="false" id="rules" maxlength="4096" rows="4" autocomplete="off"></textarea>
-      <div class="row"><label for="paths">Paths</label><small>One per line</small></div>
-      <textarea spellcheck="false" id="paths" maxlength="4096" rows="5" autocomplete="off"></textarea>
-      <div class="options"><label><input type="checkbox" id="fold"> Ignore case</label>
-        <button id="fix">Try the fix →</button></div>
+  <div id="samples" role="group" aria-label="Examples"></div>
+  <div class="intro">
+    <div><h1 id="title"></h1><p id="question"></p></div>
+    <div class="runtime"><i></i><span id="status" role="status">Starting Python…</span></div>
+  </div>
+  <div class="instrument">
+    <section class="controls">
+      <div class="row"><label for="rules"><span class="octo">⌥</span> .gitignore</label>
+        <button id="reset" title="Reset rules, paths and case setting">↺ Reset</button></div>
+      <div class="source"><pre id="numbers" aria-hidden="true"></pre>
+        <textarea id="rules" maxlength="4096" spellcheck="false" autocomplete="off" wrap="off" aria-describedby="hint"></textarea>
+      </div>
+      <div class="options"><label><input type="checkbox" id="fold"><b></b>Ignore case</label>
+        <span id="hint">Edit to trace</span></div>
+      <div class="action"><p id="advice"></p>
+        <button id="fix">Try the fix <span>→</span></button></div>
     </section>
-    <section class="results">
-      <div class="row"><h2>Decisions</h2><small id="summary" aria-live="polite"></small></div>
-      <div id="output"></div>
+    <section class="graph" aria-label="Interactive path trace">
+      <div class="row toolbar"><h2><svg viewBox="0 0 24 24"><path d="M6 8v8q0 2 2 2h7M6 8q0 3 3 3h6"/><circle cx="6" cy="5" r="3"/><circle cx="18" cy="11" r="3"/><circle cx="18" cy="18" r="3"/></svg>Path trace</h2>
+        <div><button id="replay">▷ Replay</button><button id="edit">Edit paths ↗</button></div>
+      </div>
+      <div id="canvas">
+        <div id="map"></div>
+        <div id="loading">Loading the Python matcher…</div>
+      </div>
+      <div class="legend"><span>Kept</span><span>Ignored</span><small id="summary" aria-live="polite"></small></div>
+    </section>
+    <section id="inspector">
       <div id="detail" aria-live="polite"></div>
-      <div id="receipt"></div>
       <button id="retry" hidden>Reload Python</button>
+      <div id="receipt"></div>
     </section>
   </div>
-  <footer><span id="status" role="status">Loading Python…</span>
-    <a href="https://github.com/RohitMunnuru9/exclusa/blob/main/TESTING.md">How we test against Git ↗</a></footer>
-  <details><summary>Scope and controls</summary>
-    <p>One root ignore file, up to 40 relative paths. End folders with a slash. The switch folds ASCII case.
-    Select a result for its deciding line. “Changed” compares with the original example rules on your current paths.
-    For nested rules and live Git comparisons, download the CLI and run <code>python exclusa.pyz --help</code> with Python 3.11+.
-    The playground uses <a href="https://pyodide.org/">Pyodide 0.27.7</a> to run the same Python package locally.</p>
-  </details>
+  <footer><a href="https://github.com/RohitMunnuru9/exclusa/blob/main/TESTING.md">Test evidence ↗</a>
+    <button id="about">How this works ↗</button><span>CODE OLYMPICS &nbsp;/&nbsp; PRECISION 2026</span></footer>
+  <dialog id="editor">
+    <div class="row"><label for="paths">Paths to trace</label><button id="cancel">Cancel</button></div>
+    <p>One relative path per line, up to 40. End folders with a slash.</p>
+    <textarea spellcheck="false" id="paths" maxlength="4096" rows="9" autocomplete="off"></textarea>
+    <button id="apply">Trace paths →</button>
+  </dialog>
+  <dialog id="info"><form method="dialog"><button>Close ×</button></form>
+    <h2>Under the hood</h2>
+    <p>Edit the rules, then select a file to see which line decided its fate. The highlighted route follows the selected path. A stop sign means Git excluded a parent before it could consider the file.</p>
+    <p>This is the actual Python package running locally via Pyodide. Your inputs stay in the tab. Git answers for the examples were recorded during the build. Custom inputs run through exclusa alone.</p>
+    <p>One root ignore file, 4,096 characters per field. The switch folds ASCII case. For nested rules and independent comparisons, download the CLI and run <code>python exclusa.pyz --help</code> with Python 3.11+.</p>
+  </dialog>
 </main>
 <script src="receipts.js"></script>
+<script src="trace.js"></script>
 <script src="app.js"></script>
+</body>
 </html>

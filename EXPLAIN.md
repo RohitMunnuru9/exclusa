@@ -94,6 +94,10 @@ How git is asked: never with `-v` (it crashes on deep paths), never with a trail
 
 ## 8. Browser and build
 
+The path trace groups files around the selected folder. If an ancestor blocks a query, that ancestor becomes the focus. Dotted paths represent files below a blocked parent. Solid lines show direct decisions. The replay describes the selected result in three steps. It visualizes the decision and its evidence, not the internal timing of Git. Example rows appear from the build record while Python starts, then the worker recomputes them. Custom inputs require the worker.
+
+The browser assets include original vector artwork and two self-hosted fonts from Fontsource. See [Space Grotesk](web/grotesk-LICENSE.txt) and [IBM Plex Mono](web/plex-LICENSE.txt) for the font licenses.
+
 `python tools/build.py` writes a zipapp with fixed timestamps and platform metadata. The same package runs on the command line and inside a Pyodide worker. `python tools/build.py --web` adds the web interface, downloads the pinned runtime, checks the package digest and records Git answers for both states of each bundled example. A disagreement fails the build. Serve the result locally with `python -m http.server 8000 --bind 127.0.0.1 --directory dist`.
 
 `preview.py` supplies a virtual root file and overrides parent discovery. Each input is a relative path. Folder hints come from trailing slashes. The worker passes the data through JSON into a fixed Python function. JavaScript renders text nodes and shows Git evidence only for matching stored inputs. A time limit lets the user restart the worker after an expensive query. Browser automation is separate from the standard-library tests and uses Playwright with Chromium or Edge.

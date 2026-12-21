@@ -56,9 +56,10 @@ def receipts(dest):
                 if truth is None:
                     raise RuntimeError("Git could not verify the playground")
                 answers = [name in truth for name in raw]
-                if answers != [d["ignored"] for d in preview(text, names, ignorecase=fold)]:
+                rows = preview(text, names, ignorecase=fold)
+                if answers != [d["ignored"] for d in rows]:
                     raise ValueError(f"Git disagrees with the playground for {text!r}")
-                records.append(dict(rules=text, paths=names, fold=fold, answers=answers))
+                records.append(dict(rules=text, paths=names, fold=fold, answers=answers, rows=rows))
     payload = json.dumps(dict(examples=examples, version=version, records=records))
     (dest / "receipts.js").write_text("const evidence = " + payload + ";\n", encoding="utf-8")
 
